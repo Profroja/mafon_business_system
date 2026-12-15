@@ -67,7 +67,9 @@ export default function Login() {
         <div className="flex flex-1 flex-col items-center justify-center py-10">
           <div className="w-full max-w-[480px] rounded-2xl bg-white p-6 shadow-[0_24px_60px_-12px_rgba(0,0,0,0.45)] sm:p-9">
             <BrandMark />
-            <div className="my-7 h-px bg-line" />
+            <p className="mt-4 text-center text-[13px] font-semibold tracking-[0.18em] text-navy-900 uppercase">{t('auth.systemName')}</p>
+            <div className="my-6 h-px bg-line" />
+            <h1 className="mb-5 text-center text-[20px] font-semibold text-navy-900">{t('auth.loginTitle')}</h1>
 
             <form onSubmit={submit} className="space-y-4" noValidate>
               {errors.form && <div className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-[13px] text-red-700">{errors.form}</div>}
