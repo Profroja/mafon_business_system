@@ -91,7 +91,6 @@ const sw = {
     storekeeper: 'Msimamizi wa Stoo',
   },
   auth: {
-    systemName: 'Mfumo wa Usimamizi wa Biashara',
     loginTitle: 'Ingia',
     changePassword: 'Badilisha Nenosiri',
     currentPassword: 'Nenosiri la Sasa',

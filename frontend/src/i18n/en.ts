@@ -93,7 +93,6 @@ const en: Dict = {
     storekeeper: 'Storekeeper',
   },
   auth: {
-    systemName: 'Business Management System',
     loginTitle: 'Login',
     changePassword: 'Change Password',
     currentPassword: 'Current Password',
