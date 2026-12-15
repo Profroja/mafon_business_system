@@ -1,0 +1,218 @@
+@import '@fontsource-variable/inter';
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Inter Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
+
+  /* Brand navy */
+  --color-navy-50: #f1f5fb;
+  --color-navy-100: #e1e9f5;
+  --color-navy-200: #c4d3ea;
+  --color-navy-300: #9bb3d8;
+  --color-navy-400: #6a8cc0;
+  --color-navy-500: #456ba6;
+  --color-navy-600: #30528a;
+  --color-navy-700: #234170;
+  --color-navy-800: #16305a;
+  --color-navy-900: #0b1f3a;
+  --color-navy-950: #071427;
+
+  /* Neutral surfaces */
+  --color-canvas: #f6f7f9;
+  --color-line: #e6e8ec;
+
+  --radius-card: 14px;
+  --shadow-card: 0 1px 2px rgba(16, 24, 40, 0.04), 0 1px 3px rgba(16, 24, 40, 0.06);
+  --shadow-pop: 0 12px 32px -8px rgba(16, 24, 40, 0.18), 0 4px 8px -4px rgba(16, 24, 40, 0.08);
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    @apply bg-canvas text-slate-800 antialiased;
+    font-feature-settings: 'cv11', 'ss01';
+  }
+  ::selection {
+    @apply bg-navy-100 text-navy-900;
+  }
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #cfd5de transparent;
+  }
+}
+
+@layer components {
+  .card {
+    @apply rounded-[var(--radius-card)] border border-line bg-white shadow-[var(--shadow-card)];
+  }
+  .input {
+    @apply h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-800 placeholder:text-slate-400 transition outline-none focus:border-navy-500 focus:ring-4 focus:ring-navy-100 disabled:bg-slate-50 disabled:text-slate-500;
+  }
+  .label {
+    @apply mb-1.5 block text-[13px] font-medium text-slate-700;
+  }
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes pop-in {
+  from { opacity: 0; transform: translateY(8px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes slide-in {
+  from { transform: translateX(100%); }
+  to { transform: none; }
+}
+.animate-fade-in { animation: fade-in 0.15s ease-out; }
+.animate-pop-in { animation: pop-in 0.18s ease-out; }
+.animate-slide-in { animation: slide-in 0.22s ease-out; }
+
+@media print {
+  aside, header, .print\:hidden { display: none !important; }
+  .lg\:pl-\[260px\] { padding-left: 0 !important; }
+  body { background: white; }
+  .card { box-shadow: none; break-inside: avoid; }
+}
+
+/* ── SweetAlert2 popups, matched to the app (see lib/alert.ts) ───────────── */
+.swal2-container.swal2-backdrop-show {
+  background: rgba(15, 23, 42, 0.45);
+  backdrop-filter: blur(2px);
+}
+.swal2-container .mafon-swal {
+  width: min(26rem, calc(100vw - 2rem));
+  padding: 1.75rem 1.5rem 1.5rem;
+  border-radius: 18px;
+  font-family: var(--font-sans);
+  box-shadow: var(--shadow-pop);
+}
+.swal2-container .mafon-swal .swal2-icon {
+  margin: 0.5rem auto 1rem;
+  transform: scale(0.8);
+}
+.swal2-container .mafon-swal .swal2-title {
+  padding: 0;
+  font-size: 1.125rem;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--color-slate-900);
+}
+.swal2-container .mafon-swal .swal2-html-container {
+  margin: 0.5rem 0 0;
+  padding: 0;
+  font-size: 0.875rem;
+  line-height: 1.55;
+  color: var(--color-slate-600);
+}
+.swal2-container .mafon-swal .swal2-actions {
+  margin: 1.5rem 0 0;
+  gap: 0.5rem;
+  width: 100%;
+}
+.swal2-container .mafon-swal .swal2-validation-message {
+  margin: 1rem -1.5rem 0;
+  font-size: 0.8125rem;
+  color: var(--color-red-700);
+  background: var(--color-red-50);
+}
+.swal2-container .mafon-swal .swal2-timer-progress-bar {
+  background: var(--color-navy-200);
+}
+.swal2-container .mafon-swal .swal2-loader {
+  border-color: var(--color-navy-700) transparent var(--color-navy-700) transparent;
+}
+.swal2-container .swal2-icon.swal2-success {
+  border-color: var(--color-emerald-500);
+  color: var(--color-emerald-500);
+}
+.swal2-container .swal2-icon.swal2-success [class^='swal2-success-line'] {
+  background-color: var(--color-emerald-500);
+}
+.swal2-container .swal2-icon.swal2-success .swal2-success-ring {
+  border-color: rgba(16, 185, 129, 0.25);
+}
+.swal2-container .swal2-icon.swal2-question {
+  border-color: var(--color-navy-300);
+  color: var(--color-navy-700);
+}
+.swal2-container .swal2-icon.swal2-info {
+  border-color: var(--color-navy-300);
+  color: var(--color-navy-600);
+}
+.swal-btn {
+  display: inline-flex;
+  min-width: 7rem;
+  height: 2.5rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0.6rem;
+  padding: 0 1.1rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s;
+}
+.swal-btn:focus-visible {
+  outline: 2px solid var(--color-navy-300);
+  outline-offset: 2px;
+}
+.swal-btn-primary {
+  background: var(--color-navy-900);
+  color: #fff;
+}
+.swal-btn-primary:hover {
+  background: var(--color-navy-800);
+}
+.swal-btn-danger {
+  background: var(--color-red-600);
+  color: #fff;
+}
+.swal-btn-danger:hover {
+  background: var(--color-red-700);
+}
+.swal-btn-success {
+  background: var(--color-emerald-600);
+  color: #fff;
+}
+.swal-btn-success:hover {
+  background: var(--color-emerald-700);
+}
+.swal-btn-secondary {
+  border: 1px solid var(--color-slate-200);
+  background: #fff;
+  color: var(--color-slate-700);
+}
+.swal-btn-secondary:hover {
+  background: var(--color-slate-50);
+}
+.swal-list {
+  margin: 0.25rem auto 0;
+  padding: 0;
+  max-width: 22rem;
+  list-style: none;
+  text-align: left;
+}
+.swal-list li {
+  position: relative;
+  padding: 0.3rem 0 0.3rem 1.1rem;
+  color: var(--color-slate-700);
+}
+.swal-list li::before {
+  content: '';
+  position: absolute;
+  top: 0.78rem;
+  left: 0.2rem;
+  width: 0.35rem;
+  height: 0.35rem;
+  border-radius: 9999px;
+  background: var(--color-red-500);
+}

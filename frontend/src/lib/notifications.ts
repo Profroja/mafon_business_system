@@ -1,0 +1,80 @@
+import { useMemo } from 'react'
+import { useData, branchMin } from '@/store/data'
+import { abilities, companyWide, useCurrentUser, useScopeBranch } from '@/store/session'
+import { isoDay } from './utils'
+
+export interface AppNotification {
+  id: string
+  kind: 'out' | 'low' | 'transfer' | 'expense' | 'closing' | 'unclosed'
+  productId?: string
+  branchId: string
+  refId?: string
+  at: string
+  link: string
+  /** values for the translated message */
+  params: Record<string, string | number>
+}
+
+export function useNotifications(): AppNotification[] {
+  const user = useCurrentUser()
+  const scope = useScopeBranch()
+  const stock = useData((s) => s.stock)
+  const products = useData((s) => s.products)
+  const branches = useData((s) => s.branches)
+  const transfers = useData((s) => s.transfers)
+  const expenses = useData((s) => s.expenses)
+  const settings = useData((s) => s.settings)
+  const closings = useData((s) => s.closings)
+
+  return useMemo(() => {
+    if (!user) return []
+    const list: AppNotification[] = []
+    const bname = (id: string) => branches.find((b) => b.id === id)?.name ?? ''
+    const today = new Date()
+    today.setHours(7, 30, 0, 0)
+    for (const s of stock) {
+      if (scope && s.branchId !== scope) continue
+      const p = products.find((x) => x.id === s.productId)
+      if (!p) continue
+      const min = branchMin(p, s.branchId) * (settings.lowStockThresholdPct / 100)
+      if (s.qty === 0 && settings.outOfStockAlerts)
+        list.push({ id: `out-${p.id}-${s.branchId}`, kind: 'out', productId: p.id, branchId: s.branchId, at: today.toISOString(), link: `/inventory?q=${encodeURIComponent(p.sku)}`, params: { product: p.name, branch: bname(s.branchId) } })
+      else if (s.qty > 0 && s.qty <= min && settings.lowStockAlerts)
+        list.push({ id: `low-${p.id}-${s.branchId}`, kind: 'low', productId: p.id, branchId: s.branchId, at: today.toISOString(), link: `/inventory?q=${encodeURIComponent(p.sku)}`, params: { product: p.name, branch: bname(s.branchId), qty: s.qty } })
+    }
+    if (abilities.approve(user.role) || user.role === 'storekeeper') {
+      for (const t of transfers) {
+        if (t.status !== 'pending') continue
+        if (scope && t.fromBranchId !== scope && t.toBranchId !== scope) continue
+        list.push({ id: `trf-${t.id}`, kind: 'transfer', branchId: t.toBranchId, refId: t.id, at: t.date, link: '/transfers', params: { code: t.code, from: bname(t.fromBranchId), to: bname(t.toBranchId) } })
+      }
+    }
+    if (abilities.approve(user.role)) {
+      for (const e of expenses) {
+        if (e.status !== 'pending') continue
+        if (scope && e.branchId !== scope) continue
+        list.push({ id: `exp-${e.id}`, kind: 'expense', branchId: e.branchId, refId: e.id, at: e.date, link: '/expenses', params: { code: e.code, branch: bname(e.branchId), amount: e.amount.toLocaleString('en-US') } })
+      }
+    }
+    if (abilities.verifyClosing(user.role) || user.role === 'auditor') {
+      for (const c of closings) {
+        if (c.status !== 'submitted' || (scope && c.branchId !== scope)) continue
+        list.push({ id: `cl-${c.id}`, kind: 'closing', branchId: c.branchId, refId: c.id, at: c.submittedAt, link: '/daily-closing', params: { branch: bname(c.branchId), day: c.day } })
+      }
+    }
+    if (companyWide(user.role) || user.role === 'branch_manager') {
+      const y = new Date()
+      y.setDate(y.getDate() - 1)
+      if (y.getDay() !== 0) {
+        const yd = isoDay(y)
+        for (const b of branches) {
+          if (scope && b.id !== scope) continue
+          if (!closings.some((c) => c.branchId === b.id && c.day === yd))
+            list.push({ id: `uncl-${b.id}-${yd}`, kind: 'unclosed', branchId: b.id, at: new Date().toISOString(), link: '/daily-closing', params: { branch: b.name, day: yd } })
+        }
+      }
+    }
+    const rank = { unclosed: 0, out: 1, closing: 2, transfer: 3, expense: 4, low: 5 }
+    return list.sort((a, b) => rank[a.kind] - rank[b.kind] || b.at.localeCompare(a.at))
+  }, [user, scope, stock, products, branches, transfers, expenses, settings, closings])
+}

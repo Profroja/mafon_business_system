@@ -1,0 +1,300 @@
+import { create } from 'zustand'
+import { del, get, patch, post } from '@/lib/api'
+import type {
+  Branch,
+  Category,
+  CompanySettings,
+  Customer,
+  DailyClosing,
+  Expense,
+  PaymentMethod,
+  Product,
+  Sale,
+  StockCount,
+  StockLevel,
+  StockReceipt,
+  Supplier,
+  Transfer,
+  TransferStatus,
+  Unit,
+  User,
+} from '@/data/types'
+
+const emptySettings: CompanySettings = {
+  name: 'MAFON TANZANIA LIMITED',
+  tin: '',
+  vrn: '',
+  phone: '',
+  email: '',
+  address: '',
+  receiptPrefix: 'MAF',
+  receiptFooter: '',
+  lowStockAlerts: true,
+  outOfStockAlerts: true,
+  lowStockThresholdPct: 100,
+  notifyEmail: false,
+}
+
+const collections = {
+  branches: '/branches',
+  users: '/users',
+  categories: '/categories',
+  units: '/units',
+  products: '/products',
+  stock: '/stock',
+  customers: '/customers',
+  suppliers: '/suppliers',
+  sales: '/sales',
+  receipts: '/stock-receipts',
+  transfers: '/transfers',
+  expenses: '/expenses',
+  counts: '/stock-counts',
+  closings: '/closings',
+} as const
+type CollectionKey = keyof typeof collections
+
+export interface NewSale {
+  branchId: string
+  customerId: string | null
+  items: { productId: string; qty: number; price: number }[]
+  discount: number
+  paymentMethod: PaymentMethod
+  reference: string
+  status: 'completed' | 'draft'
+}
+
+interface DataState {
+  ready: boolean
+  branches: Branch[]
+  users: User[]
+  categories: Category[]
+  units: Unit[]
+  products: Product[]
+  stock: StockLevel[]
+  customers: Customer[]
+  suppliers: Supplier[]
+  sales: Sale[]
+  receipts: StockReceipt[]
+  transfers: Transfer[]
+  expenses: Expense[]
+  counts: StockCount[]
+  closings: DailyClosing[]
+  settings: CompanySettings
+
+  /** Load everything this user may see. Endpoints the user has no access to load as empty lists. */
+  load: () => Promise<void>
+  reset: () => void
+  refresh: (...keys: CollectionKey[]) => Promise<void>
+
+  addProduct: (p: Omit<Product, 'id' | 'createdAt'>, initial?: { branchId: string; qty: number }) => Promise<Product>
+  updateProduct: (id: string, patch: Partial<Product>) => Promise<Product>
+  addSale: (s: NewSale) => Promise<Sale>
+  setSaleStatus: (id: string, status: 'completed' | 'cancelled') => Promise<void>
+  addReceipt: (r: Omit<StockReceipt, 'id' | 'code' | 'receivedBy'>) => Promise<StockReceipt>
+  addTransfer: (t: Pick<Transfer, 'fromBranchId' | 'toBranchId' | 'items' | 'note'>) => Promise<Transfer>
+  setTransferStatus: (id: string, status: TransferStatus) => Promise<void>
+  addExpense: (e: Omit<Expense, 'id' | 'code' | 'status' | 'recordedBy' | 'hasReceipt' | 'receiptUrl' | 'category'> & { receiptFile?: string | null }) => Promise<Expense>
+  setExpenseStatus: (id: string, status: 'approved' | 'rejected') => Promise<void>
+  addCustomer: (c: Omit<Customer, 'id' | 'createdAt'>) => Promise<Customer>
+  updateCustomer: (id: string, patch: Partial<Customer>) => Promise<void>
+  addSupplier: (s: Omit<Supplier, 'id'>) => Promise<Supplier>
+  addBranch: (b: Omit<Branch, 'id'>) => Promise<void>
+  updateBranch: (id: string, patch: Partial<Branch>) => Promise<void>
+  addUser: (u: Partial<User> & { password: string }) => Promise<void>
+  updateUser: (id: string, patch: Partial<User> & { password?: string }) => Promise<User>
+  submitClosing: (c: { branchId: string; day: string; remarks: string }) => Promise<void>
+  verifyClosing: (id: string) => Promise<void>
+  addCount: (c: { branchId: string; lines: { productId: string; counted: number }[] }) => Promise<void>
+  /** Add Quantity: more of an existing product arrived at a store */
+  addStock: (a: { productId: string; branchId: string; qty: number; note?: string }) => Promise<void>
+  addCategory: (c: Omit<Category, 'id'>) => Promise<void>
+  removeCategory: (id: string) => Promise<void>
+  removeExpense: (id: string) => Promise<void>
+  addUnit: (u: Omit<Unit, 'id'>) => Promise<void>
+  removeUnit: (id: string) => Promise<void>
+  updateSettings: (patch: Partial<CompanySettings>) => Promise<void>
+}
+
+const empty = {
+  ready: false,
+  branches: [],
+  users: [],
+  categories: [],
+  units: [],
+  products: [],
+  stock: [],
+  customers: [],
+  suppliers: [],
+  sales: [],
+  receipts: [],
+  transfers: [],
+  expenses: [],
+  counts: [],
+  closings: [],
+  settings: emptySettings,
+}
+
+const upsert = <T extends { id: string }>(list: T[], item: T) => (list.some((x) => x.id === item.id) ? list.map((x) => (x.id === item.id ? item : x)) : [item, ...list])
+
+export const useData = create<DataState>((set, getState) => ({
+  ...empty,
+
+  load: async () => {
+    const keys = Object.keys(collections) as CollectionKey[]
+    const [settings, ...results] = await Promise.allSettled([get<CompanySettings>('/settings'), ...keys.map((k) => get<unknown[]>(collections[k]))])
+    const next: Partial<DataState> = { ready: true, settings: settings.status === 'fulfilled' ? settings.value : emptySettings }
+    keys.forEach((k, i) => {
+      const r = results[i]
+      ;(next as Record<string, unknown>)[k] = r.status === 'fulfilled' ? r.value : []
+    })
+    set(next)
+  },
+  reset: () => set(empty),
+  refresh: async (...keys) => {
+    const results = await Promise.allSettled(keys.map((k) => get<unknown[]>(collections[k])))
+    const next: Record<string, unknown> = {}
+    keys.forEach((k, i) => {
+      const r = results[i]
+      if (r.status === 'fulfilled') next[k] = r.value
+    })
+    set(next as Partial<DataState>)
+  },
+
+  addProduct: async (p, initial) => {
+    const product = await post<Product>('/products', { ...p, initialStock: initial ?? null })
+    set((s) => ({ products: upsert(s.products, product) }))
+    if (initial) await getState().refresh('stock')
+    return product
+  },
+  updateProduct: async (id, data) => {
+    const product = await patch<Product>(`/products/${id}`, data)
+    set((s) => ({ products: upsert(s.products, product) }))
+    return product
+  },
+
+  addSale: async (sale) => {
+    const full = await post<Sale>('/sales', sale)
+    set((s) => ({ sales: upsert(s.sales, full) }))
+    if (full.status === 'completed') await getState().refresh('stock')
+    return full
+  },
+  setSaleStatus: async (id, status) => {
+    const sale = await post<Sale>(`/sales/${id}/status`, { status })
+    set((s) => ({ sales: upsert(s.sales, sale) }))
+    await getState().refresh('stock')
+  },
+
+  addReceipt: async (r) => {
+    const full = await post<StockReceipt>('/stock-receipts', r)
+    set((s) => ({ receipts: upsert(s.receipts, full) }))
+    await getState().refresh('stock')
+    return full
+  },
+  addTransfer: async (t) => {
+    const full = await post<Transfer>('/transfers', t)
+    set((s) => ({ transfers: upsert(s.transfers, full) }))
+    if (full.status === 'shipped') await getState().refresh('stock') // the General Manager's transfer leaves at once
+    return full
+  },
+  setTransferStatus: async (id, status) => {
+    const tr = await post<Transfer>(`/transfers/${id}/status`, { status })
+    set((s) => ({ transfers: upsert(s.transfers, tr) }))
+    if (status === 'shipped' || status === 'received') await getState().refresh('stock')
+  },
+
+  addExpense: async (e) => {
+    const full = await post<Expense>('/expenses', e)
+    set((s) => ({ expenses: upsert(s.expenses, full) }))
+    return full
+  },
+  setExpenseStatus: async (id, status) => {
+    const e = await post<Expense>(`/expenses/${id}/status`, { status })
+    set((s) => ({ expenses: upsert(s.expenses, e) }))
+  },
+
+  addCustomer: async (c) => {
+    const full = await post<Customer>('/customers', c)
+    set((s) => ({ customers: upsert(s.customers, full) }))
+    return full
+  },
+  updateCustomer: async (id, data) => {
+    const full = await patch<Customer>(`/customers/${id}`, data)
+    set((s) => ({ customers: upsert(s.customers, full) }))
+  },
+  addSupplier: async (sup) => {
+    const full = await post<Supplier>('/suppliers', sup)
+    set((s) => ({ suppliers: upsert(s.suppliers, full).sort((a, b) => a.name.localeCompare(b.name)) }))
+    return full
+  },
+
+  addBranch: async (b) => {
+    await post<Branch>('/branches', b)
+    await getState().refresh('branches')
+  },
+  updateBranch: async (id, data) => {
+    await patch<Branch>(`/branches/${id}`, data)
+    await getState().refresh('branches')
+  },
+
+  addUser: async (u) => {
+    const full = await post<User>('/users', u)
+    set((s) => ({ users: upsert(s.users, full) }))
+  },
+  updateUser: async (id, data) => {
+    const full = await patch<User>(`/users/${id}`, data)
+    set((s) => ({ users: upsert(s.users, full) }))
+    return full
+  },
+
+  submitClosing: async (c) => {
+    const full = await post<DailyClosing>('/closings', c)
+    set((s) => ({ closings: upsert(s.closings, full) }))
+  },
+  verifyClosing: async (id) => {
+    const full = await post<DailyClosing>(`/closings/${id}/verify`)
+    set((s) => ({ closings: upsert(s.closings, full) }))
+  },
+  addCount: async (c) => {
+    const full = await post<StockCount>('/stock-counts', c)
+    set((s) => ({ counts: upsert(s.counts, full) }))
+    await getState().refresh('stock')
+  },
+
+  addStock: async (a) => {
+    const level = await post<StockLevel>('/stock/add', a)
+    set((s) => ({
+      stock: s.stock.some((x) => x.productId === level.productId && x.branchId === level.branchId)
+        ? s.stock.map((x) => (x.productId === level.productId && x.branchId === level.branchId ? level : x))
+        : [...s.stock, level],
+    }))
+  },
+
+  addCategory: async (c) => {
+    const full = await post<Category>('/categories', c)
+    set((s) => ({ categories: upsert(s.categories, full) }))
+  },
+  removeExpense: async (id) => {
+    await del(`/expenses/${id}`)
+    set((s) => ({ expenses: s.expenses.filter((e) => e.id !== id) }))
+  },
+
+  removeCategory: async (id) => {
+    await del(`/categories/${id}`)
+    set((s) => ({ categories: s.categories.filter((c) => c.id !== id) }))
+  },
+  addUnit: async (u) => {
+    const full = await post<Unit>('/units', u)
+    set((s) => ({ units: upsert(s.units, full) }))
+  },
+  removeUnit: async (id) => {
+    await del(`/units/${id}`)
+    set((s) => ({ units: s.units.filter((u) => u.id !== id) }))
+  },
+  updateSettings: async (data) => {
+    const settings = await patch<CompanySettings>('/settings', data)
+    set({ settings })
+  },
+}))
+
+/** Reorder level of a product (the same for every branch). */
+export const branchMin = (p: Product, _branchId?: string) => p.minStock

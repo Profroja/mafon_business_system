@@ -1,0 +1,351 @@
+"""End-to-end API tests: login, permissions, branch scoping, stock flows, closing locks."""
+
+from decimal import Decimal
+
+from django.utils import timezone
+from django.test import TestCase
+from rest_framework.test import APIClient
+
+from apps.accounts.models import User
+from apps.inventory.models import Product, StockLevel, StockMovement
+from apps.org.models import Branch, Category, Unit
+
+PW = 'Str0ng-pass-9x'
+
+
+class Base(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.main = Branch.objects.create(code='MWZ', name='Mwanza', type='main', location='Pamba', region='Mwanza')
+        cls.b1 = Branch.objects.create(code='DOM', name='Dodoma', location='Majengo', region='Dodoma')
+        cls.b2 = Branch.objects.create(code='SGD', name='Singida', location='Mjini', region='Singida')
+        mk = lambda u, role, branch=None: User.objects.create_user(u, f'{u}@x.tz', PW, name=u.title(), role=role, branch=branch)
+        cls.admin = mk('admin', 'admin')
+        cls.acc = mk('acc', 'accountant')
+        cls.aud = mk('aud', 'auditor')
+        cls.mgr1 = mk('mgr1', 'branch_manager', cls.b1)
+        cls.sales1 = mk('sales1', 'sales', cls.b1)
+        cls.store1 = mk('store1', 'storekeeper', cls.b1)
+        cls.sales2 = mk('sales2', 'sales', cls.b2)
+        cls.mgr2 = mk('mgr2', 'branch_manager', cls.b2)
+        cls.cat = Category.objects.create(name_sw='Bati', name_en='Roofing')
+        cls.unit = Unit.objects.create(name_sw='Kipande', name_en='Piece')
+        cls.prod = Product.objects.create(sku='BAT-001', name='Bati Geji 28', category=cls.cat, unit=cls.unit, buy_price=20000, sell_price=28000, min_stock=5)
+        StockLevel.objects.create(product=cls.prod, branch=cls.main, qty=100)
+        StockLevel.objects.create(product=cls.prod, branch=cls.b1, qty=10)
+
+    def client_for(self, user):
+        c = APIClient()
+        c.force_authenticate(user)
+        return c
+
+    def qty(self, branch):
+        return StockLevel.objects.get(product=self.prod, branch=branch).qty
+
+
+class AuthTests(Base):
+    def test_login_logout_me(self):
+        c = APIClient(enforce_csrf_checks=True)
+        c.get('/api/auth/csrf')
+        token = c.cookies['csrftoken'].value
+        r = c.post('/api/auth/login', {'username': 'SALES1', 'password': PW}, format='json', HTTP_X_CSRFTOKEN=token)
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(r.json()['branchId'], str(self.b1.pk))  # camelCase + string ids
+        self.assertEqual(c.get('/api/auth/me').json()['username'], 'sales1')
+
+    def test_wrong_password_and_blocked(self):
+        c = APIClient()
+        r = c.post('/api/auth/login', {'username': 'sales1', 'password': 'nope'}, format='json')
+        self.assertEqual(r.json()['code'], 'invalid_credentials')
+        self.sales2.is_active = False
+        self.sales2.save()
+        r = c.post('/api/auth/login', {'username': 'sales2', 'password': PW}, format='json')
+        self.assertEqual(r.status_code, 403)
+        self.assertEqual(r.json()['code'], 'blocked')
+
+    def test_login_requires_csrf(self):
+        c = APIClient(enforce_csrf_checks=True)
+        r = c.post('/api/auth/login', {'username': 'sales1', 'password': PW}, format='json')
+        self.assertEqual(r.status_code, 403)
+
+    def test_anonymous_blocked(self):
+        self.assertEqual(APIClient().get('/api/products').status_code, 403)
+
+
+class PermissionTests(Base):
+    def test_auditor_read_only(self):
+        c = self.client_for(self.aud)
+        self.assertEqual(c.get('/api/sales').status_code, 200)
+        r = c.post('/api/expenses', {'date': '2026-01-01T10:00:00Z', 'purpose': 'Taka collection', 'amount': 10000, 'branchId': str(self.b1.pk), 'payee': 'X'}, format='json')
+        self.assertEqual(r.status_code, 403)
+
+    def test_accountant_writes_finance_only(self):
+        c = self.client_for(self.acc)
+        r = c.post('/api/expenses', {'date': '2026-01-01T10:00:00Z', 'purpose': 'Taka collection', 'amount': 10000, 'branchId': str(self.b1.pk), 'payee': 'X'}, format='json')
+        self.assertEqual(r.status_code, 201, r.content)
+        r = c.post('/api/transfers', {'fromBranchId': str(self.main.pk), 'toBranchId': str(self.b1.pk), 'items': [{'productId': str(self.prod.pk), 'qty': 1}]}, format='json')
+        self.assertEqual(r.status_code, 403)
+
+    def test_sales_records_expense_pending_until_manager_approves(self):
+        now = timezone.now().isoformat()
+        c = self.client_for(self.sales1)
+        r = c.post('/api/expenses', {'date': now, 'purpose': '  Fuel  for delivery ', 'amount': 15000, 'branchId': str(self.b1.pk), 'payee': 'Puma'}, format='json')
+        self.assertEqual(r.status_code, 201, r.content)
+        e = r.json()
+        self.assertEqual((e['status'], e['purpose']), ('pending', 'Fuel for delivery'))
+        # sales cannot approve, nor record for another branch
+        self.assertEqual(c.post(f"/api/expenses/{e['id']}/status", {'status': 'approved'}, format='json').status_code, 403)
+        self.assertEqual(c.post('/api/expenses', {'date': now, 'purpose': 'Fuel', 'amount': 1, 'branchId': str(self.b2.pk), 'payee': 'X'}, format='json').status_code, 403)
+        # the branch manager approves it
+        r = self.client_for(self.mgr1).post(f"/api/expenses/{e['id']}/status", {'status': 'approved'}, format='json')
+        self.assertEqual(r.json()['status'], 'approved')
+
+    def test_manager_expense_approved_at_once_and_payee_optional(self):
+        now = timezone.now().isoformat()
+        for user in (self.mgr1, self.admin, self.acc):
+            r = self.client_for(user).post('/api/expenses', {'date': now, 'purpose': 'Taka collection', 'amount': 5000, 'branchId': str(self.b1.pk)}, format='json')
+            self.assertEqual(r.status_code, 201, r.content)
+            self.assertEqual((r.json()['status'], r.json()['payee']), ('approved', ''))
+        # sales still waits for approval, also without a payee
+        r = self.client_for(self.sales1).post('/api/expenses', {'date': now, 'purpose': 'Fuel', 'amount': 5000, 'branchId': str(self.b1.pk)}, format='json')
+        self.assertEqual(r.json()['status'], 'pending')
+
+    def test_general_manager_only_oversees(self):
+        g = self.client_for(self.admin)
+        r = g.post('/api/sales', {'items': [{'productId': str(self.prod.pk), 'qty': 1, 'price': 28000}], 'branchId': str(self.b1.pk), 'paymentMethod': 'cash', 'status': 'completed'}, format='json')
+        self.assertEqual(r.status_code, 403, r.content)
+        day = timezone.localdate().isoformat()
+        self.assertEqual(g.post('/api/closings', {'branchId': str(self.b1.pk), 'day': day}, format='json').status_code, 403)
+        # the branch closes; only the accountant reviews
+        r = self.client_for(self.mgr1).post('/api/closings', {'branchId': str(self.b1.pk), 'day': day}, format='json')
+        self.assertEqual(r.status_code, 201, r.content)
+        cid = r.json()['id']
+        self.assertEqual(g.post(f'/api/closings/{cid}/verify').status_code, 403)
+        self.assertEqual(self.client_for(self.acc).post(f'/api/closings/{cid}/verify').json()['status'], 'verified')
+        # the General Manager can still see everything
+        self.assertEqual(g.get('/api/sales').status_code, 200)
+        self.assertEqual(g.get('/api/closings').status_code, 200)
+
+    def test_managers_delete_expenses(self):
+        now = timezone.now().isoformat()
+        mk = lambda u: self.client_for(u).post('/api/expenses', {'date': now, 'purpose': 'Fuel', 'amount': 5000, 'branchId': str(self.b1.pk), 'payee': 'Puma'}, format='json').json()
+        e1, e2 = mk(self.sales1), mk(self.sales1)
+        # sales, accountant and auditor cannot delete
+        for u in (self.sales1, self.acc, self.aud):
+            self.assertEqual(self.client_for(u).delete(f"/api/expenses/{e1['id']}").status_code, 403, u.role)
+        # a manager of another branch cannot even see it
+        self.assertEqual(self.client_for(self.mgr2).delete(f"/api/expenses/{e1['id']}").status_code, 404)
+        self.assertEqual(self.client_for(self.mgr1).delete(f"/api/expenses/{e1['id']}").status_code, 204)
+        self.assertEqual(self.client_for(self.admin).delete(f"/api/expenses/{e2['id']}").status_code, 204)
+        from apps.finance.models import Expense
+        self.assertFalse(Expense.objects.exists())
+        # once the day is closed, its expenses are locked
+        e3 = mk(self.mgr1)
+        self.client_for(self.mgr1).post(f"/api/expenses/{e3['id']}/status", {'status': 'approved'}, format='json')
+        r = self.client_for(self.mgr1).post('/api/closings', {'branchId': str(self.b1.pk), 'day': timezone.localdate().isoformat()}, format='json')
+        self.assertEqual(r.status_code, 201, r.content)
+        r = self.client_for(self.admin).delete(f"/api/expenses/{e3['id']}")
+        self.assertEqual((r.status_code, r.json()['code']), (400, 'day_closed'))
+
+    def test_expense_purpose_required(self):
+        r = self.client_for(self.mgr1).post('/api/expenses', {'date': timezone.now().isoformat(), 'purpose': ' ', 'amount': 100, 'branchId': str(self.b1.pk), 'payee': 'X'}, format='json')
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('purpose', r.content.decode())
+
+    def test_branch_scoping(self):
+        self.client_for(self.sales2).post('/api/sales', {'items': [{'productId': str(self.prod.pk), 'qty': 1, 'price': 28000}], 'status': 'draft'}, format='json')
+        self.assertEqual(len(self.client_for(self.sales1).get('/api/sales').json()), 0)
+        self.assertEqual(len(self.client_for(self.admin).get('/api/sales').json()), 1)
+
+    def test_sales_cannot_see_costs_or_users_details(self):
+        p = self.client_for(self.sales1).get('/api/products').json()[0]
+        self.assertEqual(p['buyPrice'], 0)
+        u = self.client_for(self.sales1).get('/api/users').json()[0]
+        self.assertNotIn('email', u)
+
+    def test_custom_permissions(self):
+        self.sales1.permissions = ['dashboard', 'inventory', 'stockIn']
+        self.sales1.save()
+        c = self.client_for(self.sales1)
+        self.assertEqual(c.get('/api/sales').status_code, 200)  # dashboard still reads its own branch sales
+        self.assertEqual(c.post('/api/sales', {'items': [], 'status': 'draft'}, format='json').status_code, 403)
+
+    def test_only_admin_manages_users(self):
+        data = {'name': 'New', 'username': 'newone', 'email': 'n@x.tz', 'role': 'sales', 'branchId': str(self.b1.pk), 'password': PW}
+        self.assertEqual(self.client_for(self.mgr1).post('/api/users', data, format='json').status_code, 403)
+        r = self.client_for(self.admin).post('/api/users', data, format='json')
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertTrue(User.objects.get(username='newone').check_password(PW))
+
+
+class StockFlowTests(Base):
+    def test_sale_reduces_stock_and_refuses_overselling(self):
+        c = self.client_for(self.sales1)
+        r = c.post('/api/sales', {'items': [{'productId': str(self.prod.pk), 'qty': 3, 'price': 27000}], 'discount': 1000, 'paymentMethod': 'mpesa', 'status': 'completed'}, format='json')
+        self.assertEqual(r.status_code, 201, r.content)
+        body = r.json()
+        self.assertEqual(body['total'], 80000)
+        self.assertTrue(body['receiptNo'].startswith('DOM-'))
+        self.assertEqual(self.qty(self.b1), Decimal('7'))
+        r = c.post('/api/sales', {'items': [{'productId': str(self.prod.pk), 'qty': 50, 'price': 27000}], 'status': 'completed'}, format='json')
+        self.assertEqual(r.json()['code'], 'insufficient_stock')
+        self.assertEqual(self.qty(self.b1), Decimal('7'))
+
+    def test_cancel_returns_stock(self):
+        sale = self.client_for(self.sales1).post('/api/sales', {'items': [{'productId': str(self.prod.pk), 'qty': 2, 'price': 28000}], 'status': 'completed'}, format='json').json()
+        self.assertEqual(self.client_for(self.sales1).post(f"/api/sales/{sale['id']}/status", {'status': 'cancelled'}, format='json').status_code, 403)
+        r = self.client_for(self.mgr1).post(f"/api/sales/{sale['id']}/status", {'status': 'cancelled'}, format='json')
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(self.qty(self.b1), Decimal('10'))
+
+    def test_receipt_from_main_moves_stock(self):
+        r = self.client_for(self.store1).post('/api/stock-receipts', {
+            'date': '2026-01-05T09:00:00Z', 'source': 'main', 'branchId': str(self.b1.pk), 'invoiceNo': 'DN-1',
+            'items': [{'productId': str(self.prod.pk), 'qty': 20, 'price': 20000}],
+        }, format='json')
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertEqual(self.qty(self.b1), Decimal('30'))
+        self.assertEqual(self.qty(self.main), Decimal('80'))
+        self.assertEqual(StockMovement.objects.filter(ref=r.json()['code']).count(), 2)
+
+    def test_transfer_lifecycle(self):
+        c = self.client_for(self.mgr1)
+        tr = c.post('/api/transfers', {'fromBranchId': str(self.b1.pk), 'toBranchId': str(self.b2.pk), 'items': [{'productId': str(self.prod.pk), 'qty': 4}]}, format='json').json()
+        self.assertEqual(tr['status'], 'pending')
+        url = f"/api/transfers/{tr['id']}/status"
+        # only the General Manager approves & ships
+        for who in (self.mgr1, self.store1):
+            self.assertEqual(self.client_for(who).post(url, {'status': 'shipped'}, format='json').status_code, 403)
+        r = self.client_for(self.admin).post(url, {'status': 'shipped'}, format='json')
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(self.qty(self.b1), Decimal('6'))
+        # the sending branch cannot confirm; the receiving branch manager can
+        self.assertEqual(self.client_for(self.mgr1).post(url, {'status': 'received'}, format='json').status_code, 403)
+        r = self.client_for(self.mgr2).post(url, {'status': 'received'}, format='json')
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual([h['status'] for h in r.json()['history']], ['pending', 'shipped', 'received'])
+        self.assertEqual(self.qty(self.b2), Decimal('4'))
+
+    def test_general_manager_transfer_ships_at_once(self):
+        tr = self.client_for(self.admin).post('/api/transfers', {'fromBranchId': str(self.b1.pk), 'toBranchId': str(self.b2.pk), 'items': [{'productId': str(self.prod.pk), 'qty': 3}]}, format='json').json()
+        self.assertEqual(tr['status'], 'shipped')
+        self.assertEqual(self.qty(self.b1), Decimal('7'))
+
+
+class ClosingTests(Base):
+    def test_close_day_snapshots_and_locks(self):
+        c = self.client_for(self.sales1)
+        c.post('/api/sales', {'items': [{'productId': str(self.prod.pk), 'qty': 2, 'price': 28000}], 'paymentMethod': 'cash', 'status': 'completed'}, format='json')
+        c.post('/api/sales', {'items': [{'productId': str(self.prod.pk), 'qty': 1, 'price': 28000}], 'paymentMethod': 'mpesa', 'status': 'completed'}, format='json')
+        from django.utils import timezone
+
+        now = timezone.now().isoformat()
+        m = self.client_for(self.mgr1)
+        taka = c.post('/api/expenses', {'date': now, 'purpose': 'Taka collection', 'amount': 10000, 'branchId': str(self.b1.pk), 'payee': 'Taka'}, format='json').json()
+        rent = c.post('/api/expenses', {'date': now, 'purpose': 'Rent for December', 'amount': 5000, 'branchId': str(self.b1.pk), 'payee': 'Owner'}, format='json').json()
+        fuel = c.post('/api/expenses', {'date': now, 'purpose': 'Fuel', 'amount': 7000, 'branchId': str(self.b1.pk), 'payee': 'Puma'}, format='json').json()
+        day = timezone.localdate().isoformat()
+        # Pending expenses are not counted, and the day cannot close while any are pending
+        from apps.finance.services import day_money
+        self.assertEqual(day_money(self.b1, timezone.localdate())['expense_total'], 0)
+        r = c.post('/api/closings', {'branchId': str(self.b1.pk), 'day': day, 'remarks': 'sawa'}, format='json')
+        self.assertEqual((r.status_code, r.json()['code']), (400, 'pending_expenses'), r.content)
+        self.assertEqual(r.json()['params'], {'n': 3})
+        for e, s in ((taka, 'approved'), (rent, 'approved'), (fuel, 'rejected')):
+            self.assertEqual(m.post(f"/api/expenses/{e['id']}/status", {'status': s}, format='json').status_code, 200)
+        r = c.post('/api/closings', {'branchId': str(self.b1.pk), 'day': day, 'remarks': 'sawa'}, format='json')
+        self.assertEqual(r.status_code, 201, r.content)
+        body = r.json()
+        self.assertEqual((body['total'], body['expenseTotal'], body['lipaNamba'], body['cashOnHand']), (84000, 15000, 28000, 41000))
+        r = c.post('/api/sales', {'items': [{'productId': str(self.prod.pk), 'qty': 1, 'price': 28000}], 'status': 'completed'}, format='json')
+        self.assertEqual(r.json()['code'], 'day_closed')
+        self.assertEqual(c.post(f"/api/closings/{body['id']}/verify").status_code, 403)
+        r = self.client_for(self.acc).post(f"/api/closings/{body['id']}/verify")
+        self.assertEqual(r.json()['status'], 'verified')
+
+
+class EndpointSmokeTests(Base):
+    """Every list endpoint must answer for every role (200, or 403 when the page is not theirs) — never 500."""
+
+    ENDPOINTS = ['/api/settings', '/api/branches', '/api/users', '/api/categories', '/api/units', '/api/suppliers', '/api/products',
+                 '/api/stock', '/api/stock-receipts', '/api/transfers', '/api/stock-counts', '/api/customers', '/api/sales',
+                 '/api/expenses', '/api/closings', '/api/remittances']
+
+    def test_all_lists_for_all_roles(self):
+        for user in [self.admin, self.acc, self.aud, self.mgr1, self.sales1, self.store1]:
+            c = self.client_for(user)
+            for url in self.ENDPOINTS:
+                with self.subTest(user=user.username, url=url):
+                    self.assertIn(c.get(url).status_code, (200, 403))
+        self.assertEqual(self.client_for(self.admin).get('/api/categories').json()[0]['name'], {'sw': 'Bati', 'en': 'Roofing'})
+
+    def test_category_and_unit_create_delete(self):
+        c = self.client_for(self.admin)
+        r = c.post('/api/units', {'name': {'sw': 'Roli', 'en': ''}}, format='json')
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertEqual(r.json()['name'], {'sw': 'Roli', 'en': 'Roli'})
+        self.assertEqual(c.delete(f"/api/units/{r.json()['id']}").status_code, 204)
+        r = c.delete(f'/api/categories/{self.cat.pk}')  # used by a product
+        self.assertEqual(r.json()['code'], 'in_use')
+        self.assertEqual(self.client_for(self.aud).post('/api/units', {'name': {'sw': 'X'}}, format='json').status_code, 403)
+
+
+class ValidationErrorTests(Base):
+    def test_weak_password_reported_on_password_field_with_codes(self):
+        c = self.client_for(self.admin)
+        r = c.post('/api/users', {'name': 'Asha Juma', 'username': 'asha', 'email': 'asha@x.tz', 'role': 'sales', 'branchId': str(self.b1.pk), 'password': '12345678'}, format='json')
+        self.assertEqual(r.status_code, 400)
+        body = r.json()
+        self.assertEqual(body['code'], 'validation')
+        self.assertIn('password', body['fields'])
+        self.assertIn('password_too_common', body['codes']['password'])
+        self.assertIn('password_entirely_numeric', body['codes']['password'])
+
+    def test_password_too_similar_to_new_username(self):
+        r = self.client_for(self.admin).post('/api/users', {'name': 'X', 'username': 'mwakalinga', 'email': 'm@x.tz', 'role': 'sales', 'branchId': str(self.b1.pk), 'password': 'mwakalinga1'}, format='json')
+        self.assertIn('password_too_similar', r.json()['codes']['password'])
+
+    def test_duplicate_username_has_unique_code(self):
+        r = self.client_for(self.admin).post('/api/users', {'name': 'X', 'username': 'sales1', 'email': 'new@x.tz', 'role': 'sales', 'branchId': str(self.b1.pk), 'password': 'Kariakoo#2026'}, format='json')
+        self.assertEqual(r.json()['codes']['username'], ['unique'])
+
+
+class AddQuantityTests(Base):
+    def row(self, user, branch):
+        rows = self.client_for(user).get('/api/stock').json()
+        rows = rows['results'] if isinstance(rows, dict) else rows
+        return next(x for x in rows if x['branchId'] == str(branch.pk) and x['productId'] == str(self.prod.pk))
+
+    def test_storekeeper_adds_quantity_to_own_store(self):
+        r = self.client_for(self.store1).post('/api/stock/add', {'productId': str(self.prod.pk), 'branchId': str(self.b1.pk), 'qty': 15}, format='json')
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertEqual(Decimal(r.json()['qty']), Decimal('25'))
+        self.assertEqual(self.qty(self.b1), Decimal('25'))
+
+    def test_only_own_branch_and_only_stock_roles(self):
+        body = {'productId': str(self.prod.pk), 'branchId': str(self.main.pk), 'qty': 5}
+        self.assertEqual(self.client_for(self.store1).post('/api/stock/add', body, format='json').status_code, 403)
+        for u in (self.sales1, self.aud, self.acc):
+            self.assertEqual(self.client_for(u).post('/api/stock/add', {**body, 'branchId': str(self.b1.pk)}, format='json').status_code, 403, u.username)
+        self.assertEqual(self.client_for(self.admin).post('/api/stock/add', body, format='json').status_code, 201)
+        self.assertEqual(self.client_for(self.store1).post('/api/stock/add', {**body, 'branchId': str(self.b1.pk), 'qty': 0}, format='json').status_code, 400)
+
+    def test_sold_counts_sales_minus_cancellations(self):
+        self.assertEqual(Decimal(self.row(self.mgr1, self.b1)['sold']), 0)
+        c = self.client_for(self.sales1)
+        c.post('/api/sales', {'items': [{'productId': str(self.prod.pk), 'qty': 3, 'price': 28000}], 'status': 'completed'}, format='json')
+        sale = c.post('/api/sales', {'items': [{'productId': str(self.prod.pk), 'qty': 2, 'price': 28000}], 'status': 'completed'}, format='json').json()
+        self.client_for(self.mgr1).post(f"/api/sales/{sale['id']}/status", {'status': 'cancelled'}, format='json')
+        row = self.row(self.mgr1, self.b1)
+        self.assertEqual((Decimal(row['qty']), Decimal(row['sold'])), (Decimal('7'), Decimal('3')))
+        self.assertEqual(Decimal(self.row(self.admin, self.main)['sold']), 0)
+
+    def test_transferred_counts_stock_sent_away(self):
+        # The General Manager sends 30 from the main store (100) to Dodoma (10); it ships at once
+        tr = self.client_for(self.admin).post('/api/transfers', {'fromBranchId': str(self.main.pk), 'toBranchId': str(self.b1.pk), 'items': [{'productId': str(self.prod.pk), 'qty': 30}]}, format='json').json()
+        self.assertEqual(tr['status'], 'shipped')
+        main = self.row(self.admin, self.main)
+        self.assertEqual((Decimal(main['qty']), Decimal(main['transferred']), Decimal(main['sold'])), (Decimal('70'), Decimal('30'), 0))
+        self.client_for(self.mgr1).post(f"/api/transfers/{tr['id']}/status", {'status': 'received'}, format='json')
+        dodoma = self.row(self.mgr1, self.b1)
+        self.assertEqual((Decimal(dodoma['qty']), Decimal(dodoma['transferred'])), (Decimal('40'), 0))

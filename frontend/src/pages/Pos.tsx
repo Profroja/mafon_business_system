@@ -1,0 +1,546 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate } from 'react-router'
+import { useTranslation } from 'react-i18next'
+import { CheckCircle2, FileText, Minus, Plus, Search, ShoppingCart, Trash2, UserPlus, X } from 'lucide-react'
+import { toast } from '@/lib/alert'
+import { Button, Card, Field, Input, Select } from '@/components/ui/primitives'
+import { ConfirmDialog, Modal } from '@/components/ui/overlays'
+import { NoBranchesYet, ProductThumb, payColor, payIcon, useLookups } from '@/components/domain'
+import { useData, branchMin } from '@/store/data'
+import { companyWide, useCurrentUser, useScopeBranch } from '@/store/session'
+import { toastError } from '@/lib/errors'
+import { loc } from '@/i18n'
+import type { PaymentMethod, Sale } from '@/data/types'
+import { cn, fmtDateTime, num, tzs } from '@/lib/utils'
+
+const METHODS: PaymentMethod[] = ['cash', 'mpesa', 'tigopesa', 'airtel', 'bank']
+
+export default function Pos() {
+  const { t } = useTranslation()
+  const navigate = useNavigate()
+  const user = useCurrentUser()!
+  const scope = useScopeBranch()
+  const L = useLookups()
+  const products = useData((s) => s.products)
+  const stock = useData((s) => s.stock)
+  const categories = useData((s) => s.categories)
+  const branches = useData((s) => s.branches)
+  const customers = useData((s) => s.customers)
+  const addSale = useData((s) => s.addSale)
+  const addCustomer = useData((s) => s.addCustomer)
+
+  const [branchId, setBranchId] = useState(scope ?? user.branchId ?? branches[0]?.id ?? '')
+  const [q, setQ] = useState('')
+  const [cat, setCat] = useState('all')
+  const [cart, setCart] = useState<{ productId: string; qty: number; price: number }[]>([])
+  const [discount, setDiscount] = useState('')
+  const [method, setMethod] = useState<PaymentMethod>('cash')
+  const [reference, setReference] = useState('')
+  const [customerId, setCustomerId] = useState('')
+  const [newCust, setNewCust] = useState(false)
+  const [confirm, setConfirm] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [done, setDone] = useState<Sale | null>(null)
+  const cartRef = useRef<HTMLDivElement>(null)
+
+  const qtyOf = (productId: string) => stock.find((s) => s.productId === productId && s.branchId === branchId)?.qty ?? 0
+
+  // Only products that are actually in stock at this branch are offered for sale.
+  const here = useMemo(() => {
+    const ids = new Set(stock.filter((s) => s.branchId === branchId && s.qty > 0).map((s) => s.productId))
+    return products.filter((p) => ids.has(p.id))
+  }, [products, stock, branchId])
+  const shownCats = useMemo(() => categories.filter((c) => here.some((p) => p.categoryId === c.id)), [categories, here])
+
+  const list = useMemo(() => {
+    const s = q.trim().toLowerCase()
+    const c = shownCats.some((x) => x.id === cat) ? cat : 'all'
+    return here.filter((p) => (c === 'all' || p.categoryId === c) && (!s || p.name.toLowerCase().includes(s) || p.sku.toLowerCase().includes(s)))
+  }, [here, shownCats, q, cat])
+
+  const lines = cart.map((c) => ({ ...c, p: products.find((p) => p.id === c.productId)! }))
+  const subtotal = lines.reduce((a, l) => a + l.qty * l.price, 0)
+  const disc = Math.max(0, Number(discount) || 0)
+  const discError = disc > subtotal && subtotal > 0
+  const total = Math.max(0, subtotal - disc)
+  const count = lines.reduce((a, l) => a + l.qty, 0)
+
+  const add = (productId: string) => {
+    const avail = qtyOf(productId)
+    setCart((c) => {
+      const cur = c.find((x) => x.productId === productId)
+      if ((cur?.qty ?? 0) + 1 > avail) {
+        toast.warning(t('sales.stockLimit', { n: avail }))
+        return c
+      }
+      const price = products.find((p) => p.id === productId)!.sellPrice
+      return cur ? c.map((x) => (x.productId === productId ? { ...x, qty: x.qty + 1 } : x)) : [...c, { productId, qty: 1, price }]
+    })
+  }
+  const setQty = (productId: string, qty: number) => {
+    const avail = qtyOf(productId)
+    if (qty > avail) toast.warning(t('sales.stockLimit', { n: avail }))
+    const next = Math.round(Math.min(avail, qty) * 100) / 100
+    if (next > 0) setCart((c) => c.map((x) => (x.productId === productId ? { ...x, qty: next } : x)))
+  }
+  const remove = (productId: string) => setCart((c) => c.filter((x) => x.productId !== productId))
+  const setPrice = (productId: string, price: number) => setCart((c) => c.map((x) => (x.productId === productId ? { ...x, price } : x)))
+
+  const reset = () => {
+    setCart([])
+    setDiscount('')
+    setMethod('cash')
+    setReference('')
+    setCustomerId('')
+  }
+
+  /** Errors propagate so the confirm dialog (completing) or the caller (draft) can show them */
+  const record = async (status: 'completed' | 'draft') => {
+    const sale = await addSale({
+      customerId: customerId || null,
+      branchId,
+      items: lines.map((l) => ({ productId: l.productId, qty: l.qty, price: l.price })),
+      discount: disc,
+      paymentMethod: method,
+      reference: method === 'cash' ? '' : reference,
+      status,
+    })
+    if (status === 'draft') {
+      toast.success(t('sales.drafted', { receipt: sale.receiptNo }))
+      reset()
+    } else {
+      toast.success(t('sales.completed', { receipt: sale.receiptNo }))
+      setDone(sale)
+    }
+  }
+
+  const saveDraft = async () => {
+    setSaving(true)
+    try {
+      await record('draft')
+    } catch (e) {
+      toastError(e)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  if (!branches.length) return <NoBranchesYet />
+
+  return (
+    <div className="pb-20 lg:pb-0">
+      <div className="mb-5 flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+        <div>
+          <h1 className="text-[22px] font-semibold tracking-tight text-slate-900 md:text-2xl">{t('sales.posTitle')}</h1>
+          <p className="mt-1 text-sm text-slate-500">{t('sales.posSub')}</p>
+        </div>
+        {companyWide(user.role) && !scope && (
+          <div className="w-full md:w-64">
+            <Select
+              value={branchId}
+              onChange={(e) => {
+                setBranchId(e.target.value)
+                setCart([])
+              }}
+            >
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </Select>
+          </div>
+        )}
+      </div>
+
+      <div className="grid gap-5 lg:grid-cols-[1fr_380px] xl:grid-cols-[1fr_420px]">
+        {/* Products */}
+        <div className="min-w-0">
+          <div className="relative">
+            <Search className="pointer-events-none absolute top-1/2 left-3.5 size-[18px] -translate-y-1/2 text-slate-400" />
+            <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('sales.searchProducts')} className="input h-11 rounded-xl pl-11 text-[15px] shadow-[var(--shadow-card)]" />
+          </div>
+          <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
+            {[{ id: 'all', name: { sw: t('sales.allCategories'), en: t('sales.allCategories') } }, ...shownCats].map((c) => (
+              <button
+                key={c.id}
+                onClick={() => setCat(c.id)}
+                className={cn(
+                  'shrink-0 cursor-pointer rounded-full border px-3.5 py-1.5 text-[13px] font-medium whitespace-nowrap transition',
+                  (cat === c.id || (c.id === 'all' && !shownCats.some((x) => x.id === cat))) ? 'border-navy-900 bg-navy-900 text-white' : 'border-line bg-white text-slate-600 hover:border-slate-300',
+                )}
+              >
+                {loc(c.name)}
+              </button>
+            ))}
+          </div>
+
+          <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
+            {list.map((p) => {
+              const avail = qtyOf(p.id)
+              const inCart = cart.find((c) => c.productId === p.id)?.qty ?? 0
+              const low = avail <= branchMin(p, branchId)
+              return (
+                <button
+                  key={p.id}
+                  onClick={() => add(p.id)}
+                  className={cn(
+                    'card relative flex cursor-pointer flex-col p-3.5 text-left transition hover:-translate-y-0.5 hover:border-navy-300 hover:shadow-md',
+                    inCart > 0 && 'border-navy-600 ring-2 ring-navy-100',
+                  )}
+                >
+                  {inCart > 0 && <span className="absolute top-2.5 right-2.5 grid h-5 min-w-5 place-items-center rounded-full bg-navy-900 px-1.5 text-[11px] font-bold text-white">{inCart}</span>}
+                  <ProductThumb product={p} />
+                  <p className="mt-2.5 line-clamp-2 min-h-[2.5rem] text-[13px] leading-snug font-medium text-slate-800">{p.name}</p>
+                  <p className="mt-0.5 font-mono text-[11px] text-slate-400">{p.sku}</p>
+                  <div className="mt-2 flex items-end justify-between gap-1">
+                    <p className="text-[14px] font-semibold text-navy-900">{tzs(p.sellPrice)}</p>
+                  </div>
+                  <p className={cn('mt-1 text-[11.5px] font-medium', low ? 'text-amber-700' : 'text-emerald-700')}>
+                    {`${t('sales.available', { n: num(avail) })} · ${loc(L.unit(p.unitId)?.name).toLowerCase()}`}
+                  </p>
+                </button>
+              )
+            })}
+          </div>
+          {list.length === 0 && (
+            <p className="py-16 text-center text-sm text-slate-500">{here.length === 0 ? t('sales.noStockHere') : t('common.noResults')}</p>
+          )}
+        </div>
+
+        {/* Cart */}
+        <div ref={cartRef} className="lg:sticky lg:top-24 lg:self-start">
+          <Card className="flex flex-col lg:max-h-[calc(100vh-7.5rem)]">
+            <div className="flex items-center justify-between border-b border-line px-5 py-4">
+              <div className="flex items-center gap-2">
+                <ShoppingCart className="size-[18px] text-navy-700" />
+                <h3 className="text-[15px] font-semibold text-slate-900">{t('sales.cart')}</h3>
+                {count > 0 && <span className="rounded-full bg-navy-50 px-2 py-0.5 text-xs font-semibold text-navy-800">{t('sales.itemsInCart', { n: lines.length })}</span>}
+              </div>
+              {cart.length > 0 && (
+                <button onClick={() => setCart([])} className="cursor-pointer text-xs font-medium text-red-600 hover:underline">
+                  {t('sales.clearCart')}
+                </button>
+              )}
+            </div>
+
+            {/* Customer */}
+            <div className="border-b border-line px-5 py-3.5">
+              <label className="label">{t('sales.customer')}</label>
+              <div className="flex gap-2">
+                <Select value={customerId} onChange={(e) => setCustomerId(e.target.value)} className="h-9">
+                  <option value="">{t('sales.walkIn')}</option>
+                  {customers.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name} · {c.phone}
+                    </option>
+                  ))}
+                </Select>
+                <Button variant="secondary" size="icon" onClick={() => setNewCust(true)} title={t('sales.newCustomer')}>
+                  <UserPlus className="size-4" />
+                </Button>
+              </div>
+            </div>
+
+            <div className="min-h-[120px] flex-1 overflow-y-auto">
+              {lines.length === 0 ? (
+                <div className="flex flex-col items-center px-6 py-10 text-center">
+                  <span className="grid size-12 place-items-center rounded-full bg-slate-100 text-slate-400">
+                    <ShoppingCart className="size-5" />
+                  </span>
+                  <p className="mt-3 text-sm font-medium text-slate-700">{t('sales.cartEmpty')}</p>
+                  <p className="mt-1 text-xs text-slate-500">{t('sales.cartEmptyText')}</p>
+                </div>
+              ) : (
+                <ul className="divide-y divide-slate-100">
+                  {lines.map((l) => (
+                    <li key={l.productId} className="flex gap-3 px-5 py-3">
+                      <ProductThumb product={l.p} size="sm" />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-start justify-between gap-2">
+                          <p className="text-[13px] leading-snug font-medium text-slate-800">{l.p.name}</p>
+                          <button onClick={() => remove(l.productId)} className="cursor-pointer text-slate-300 hover:text-red-600" aria-label={t('common.delete')}>
+                            <X className="size-4" />
+                          </button>
+                        </div>
+                        <div className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-500">
+                          <span>TZS</span>
+                          <input
+                            value={l.price ? l.price.toLocaleString('en-US') : ''}
+                            onChange={(e) => setPrice(l.productId, Number(e.target.value.replace(/\D/g, '')) || 0)}
+                            title={t('sales.editPrice')}
+                            className={cn('tabular h-6 w-24 rounded-md border border-transparent bg-slate-50 px-1.5 text-xs font-medium text-slate-700 outline-none hover:border-slate-200 focus:border-navy-400 focus:bg-white', l.price !== l.p.sellPrice && 'border-amber-300 bg-amber-50 text-amber-800')}
+                          />
+                          <span>/ {loc(L.unit(l.p.unitId)?.name).toLowerCase()}</span>
+                        </div>
+                        <div className="mt-2 flex items-center justify-between">
+                          <div className="flex items-center rounded-lg border border-slate-200">
+                            <button onClick={() => (l.qty <= 1 ? remove(l.productId) : setQty(l.productId, l.qty - 1))} className="grid size-7 cursor-pointer place-items-center text-slate-500 hover:text-slate-900">
+                              {l.qty <= 1 ? <Trash2 className="size-3.5" /> : <Minus className="size-3.5" />}
+                            </button>
+                            <QtyInput value={l.qty} max={qtyOf(l.productId)} onCommit={(n) => setQty(l.productId, n)} />
+                            <button onClick={() => setQty(l.productId, l.qty + 1)} className="grid size-7 cursor-pointer place-items-center text-slate-500 hover:text-slate-900">
+                              <Plus className="size-3.5" />
+                            </button>
+                          </div>
+                          <span className="tabular text-[13.5px] font-semibold text-slate-900">{tzs(l.qty * l.price)}</span>
+                        </div>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            <div className="space-y-3.5 border-t border-line bg-slate-50/50 px-5 py-4">
+              <div className="space-y-2 text-[13px]">
+                <div className="flex justify-between text-slate-600">
+                  <span>{t('sales.subtotal')}</span>
+                  <span className="tabular font-medium text-slate-900">{tzs(subtotal)}</span>
+                </div>
+                <div className="flex items-center justify-between gap-3 text-slate-600">
+                  <span>{t('sales.discount')}</span>
+                  <input
+                    value={discount}
+                    onChange={(e) => setDiscount(e.target.value.replace(/\D/g, ''))}
+                    placeholder="0"
+                    className={cn('input tabular h-8 w-32 text-right', discError && 'border-red-400')}
+                  />
+                </div>
+                {discError && <p className="text-right text-xs text-red-600">{t('sales.exceedsDiscount')}</p>}
+                <div className="flex items-baseline justify-between border-t border-dashed border-slate-200 pt-2.5">
+                  <span className="text-sm font-semibold text-slate-900">{t('sales.totalDue')}</span>
+                  <span className="tabular text-xl font-bold text-navy-900">{tzs(total)}</span>
+                </div>
+              </div>
+
+              <div>
+                <p className="label">{t('sales.paymentMethod')}</p>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {METHODS.map((m) => {
+                    const Icon = payIcon[m]
+                    return (
+                      <button
+                        key={m}
+                        onClick={() => setMethod(m)}
+                        className={cn(
+                          'flex cursor-pointer flex-col items-center gap-1 rounded-lg border px-1 py-2 text-[11.5px] font-medium transition',
+                          method === m ? 'border-navy-700 bg-navy-50 text-navy-900 ring-1 ring-navy-700' : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300',
+                        )}
+                      >
+                        <Icon className={cn('size-4', payColor[m])} />
+                        {t(`payment.${m}`)}
+                      </button>
+                    )
+                  })}
+                </div>
+                {method !== 'cash' && <Input className="mt-2 h-9" value={reference} onChange={(e) => setReference(e.target.value.toUpperCase())} placeholder={`${t('sales.reference')} · ${t('sales.referencePh')}`} />}
+              </div>
+
+              <div className="grid grid-cols-[auto_1fr] gap-2">
+                <Button variant="secondary" icon={FileText} disabled={!lines.length || saving} loading={saving} onClick={saveDraft}>
+                  {t('sales.saveDraft')}
+                </Button>
+                <Button variant="success" size="lg" icon={CheckCircle2} disabled={!lines.length || discError || lines.some((l) => !l.price)} onClick={() => setConfirm(true)}>
+                  {t('sales.complete')}
+                </Button>
+              </div>
+            </div>
+          </Card>
+        </div>
+      </div>
+
+      {/* Mobile cart bar */}
+      {lines.length > 0 && (
+        <button onClick={() => cartRef.current?.scrollIntoView({ behavior: 'smooth' })} className="fixed inset-x-4 bottom-4 z-20 flex cursor-pointer items-center justify-between rounded-xl bg-navy-900 px-5 py-3.5 text-white shadow-[var(--shadow-pop)] lg:hidden">
+          <span className="flex items-center gap-2 text-sm font-medium">
+            <ShoppingCart className="size-4" /> {t('sales.cart')} · {t('sales.itemsInCart', { n: lines.length })}
+          </span>
+          <span className="tabular font-semibold">{tzs(total)}</span>
+        </button>
+      )}
+
+      <ConfirmDialog
+        open={confirm}
+        onClose={() => setConfirm(false)}
+        onConfirm={() => record('completed')}
+        tone="success"
+        title={t('sales.completeTitle')}
+        message={t('sales.completeText', { total: tzs(total), method: t(`payment.${method}`) })}
+        confirmLabel={t('sales.complete')}
+      />
+
+      <NewCustomerModal
+        open={newCust}
+        onClose={() => setNewCust(false)}
+        onSave={async (name, phone) => {
+          const c = await addCustomer({ name, phone, email: '', address: '', branchId })
+          setCustomerId(c.id)
+          toast.success(t('customers.saved', { name }))
+          setNewCust(false)
+        }}
+      />
+
+      {done && (
+        <Modal
+          open
+          onClose={() => {
+            setDone(null)
+            reset()
+          }}
+          size="sm"
+          title={t('sales.saleDetails')}
+          footer={
+            <>
+              <Button variant="secondary" onClick={() => navigate('/sales')}>
+                {t('nav.sales')}
+              </Button>
+              <Button
+                icon={Plus}
+                onClick={() => {
+                  setDone(null)
+                  reset()
+                }}
+              >
+                {t('dashboard.newSale')}
+              </Button>
+            </>
+          }
+        >
+          <ReceiptView sale={done} />
+        </Modal>
+      )}
+    </div>
+  )
+}
+
+export function ReceiptView({ sale }: { sale: Sale }) {
+  const { t } = useTranslation()
+  const L = useLookups()
+  const settings = useData((s) => s.settings)
+  const subtotal = sale.items.reduce((a, i) => a + i.qty * i.price, 0)
+  return (
+    <div>
+      {sale.status === 'completed' && (
+        <div className="mb-5 flex flex-col items-center text-center">
+          <span className="grid size-12 place-items-center rounded-full bg-emerald-50 text-emerald-600">
+            <CheckCircle2 className="size-6" />
+          </span>
+          <p className="mt-2 text-2xl font-bold text-slate-900">{tzs(sale.total)}</p>
+          <p className="text-[13px] text-slate-500">{sale.receiptNo} · {fmtDateTime(sale.date)}</p>
+        </div>
+      )}
+      <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/60 p-4 text-[13px]">
+        <p className="text-center text-xs font-bold tracking-wider text-slate-800">{settings.name}</p>
+        <p className="text-center text-[11px] text-slate-500">{L.branch(sale.branchId)?.name} · TIN {settings.tin}</p>
+        <div className="my-3 border-t border-dashed border-slate-300" />
+        <ul className="space-y-2">
+          {sale.items.map((i) => (
+            <li key={i.productId} className="flex justify-between gap-3">
+              <span className="text-slate-700">
+                {L.product(i.productId)?.name}
+                <span className="block text-[11.5px] text-slate-400">{num(i.qty)} × {tzs(i.price)}</span>
+              </span>
+              <span className="tabular font-medium text-slate-900">{tzs(i.qty * i.price)}</span>
+            </li>
+          ))}
+        </ul>
+        <div className="my-3 border-t border-dashed border-slate-300" />
+        <dl className="space-y-1">
+          <div className="flex justify-between text-slate-600"><dt>{t('sales.subtotal')}</dt><dd className="tabular">{tzs(subtotal)}</dd></div>
+          {sale.discount > 0 && <div className="flex justify-between text-slate-600"><dt>{t('sales.discount')}</dt><dd className="tabular">−{tzs(sale.discount)}</dd></div>}
+          <div className="flex justify-between font-semibold text-slate-900"><dt>{t('common.total')}</dt><dd className="tabular">{tzs(sale.total)}</dd></div>
+          <div className="flex justify-between text-slate-600"><dt>{t('sales.paymentMethod')}</dt><dd>{t(`payment.${sale.paymentMethod}`)}{sale.reference && ` · ${sale.reference}`}</dd></div>
+          <div className="flex justify-between text-slate-600"><dt>{t('sales.customer')}</dt><dd>{L.customer(sale.customerId)?.name ?? t('sales.walkIn')}</dd></div>
+          <div className="flex justify-between text-slate-600"><dt>{t('sales.seller')}</dt><dd>{L.user(sale.sellerId)?.name}</dd></div>
+        </dl>
+        <p className="mt-3 text-center text-[11px] text-slate-400">{settings.receiptFooter}</p>
+      </div>
+    </div>
+  )
+}
+
+function NewCustomerModal({ open, onClose, onSave }: { open: boolean; onClose: () => void; onSave: (name: string, phone: string) => Promise<void> }) {
+  const { t } = useTranslation()
+  const [name, setName] = useState('')
+  const [phone, setPhone] = useState('')
+  const [err, setErr] = useState<{ name?: string; phone?: string }>({})
+  const [busy, setBusy] = useState(false)
+  const submit = async () => {
+    const e: typeof err = {}
+    if (!name.trim()) e.name = t('validation.required')
+    if (!/^\+?[\d\s]{9,15}$/.test(phone.trim())) e.phone = t('validation.invalidPhone')
+    setErr(e)
+    if (Object.keys(e).length) return
+    setBusy(true)
+    try {
+      await onSave(name.trim(), phone.trim())
+      setName('')
+      setPhone('')
+    } catch (e) {
+      toastError(e)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      size="sm"
+      title={t('sales.newCustomer')}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>{t('common.cancel')}</Button>
+          <Button onClick={submit} loading={busy}>{t('common.save')}</Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        <Field label={t('sales.customerName')} required error={err.name}>
+          <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={t('customers.namePh')} invalid={!!err.name} autoFocus />
+        </Field>
+        <Field label={t('common.phone')} required error={err.phone}>
+          <Input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+255 7XX XXX XXX" invalid={!!err.phone} />
+        </Field>
+      </div>
+    </Modal>
+  )
+}
+
+/**
+ * Quantity box the seller can type into freely (e.g. clear it and type 25, or 2.5 for kilo/metre).
+ * The cart updates while typing when the number is valid; leaving the box empty or 0 puts the old value back.
+ */
+function QtyInput({ value, max, onCommit }: { value: number; max: number; onCommit: (n: number) => void }) {
+  const [text, setText] = useState(String(value))
+  const [focused, setFocused] = useState(false)
+  useEffect(() => {
+    if (!focused) setText(String(value))
+  }, [value, focused])
+  const n = Number(text)
+  const over = n > max
+  return (
+    <input
+      inputMode="decimal"
+      value={text}
+      onFocus={(e) => {
+        setFocused(true)
+        e.target.select()
+      }}
+      onChange={(e) => {
+        const v = e.target.value.replace(',', '.').replace(/[^\d.]/g, '').replace(/(\..*)\./g, '$1').replace(/^(\d*\.\d{0,2}).*$/, '$1')
+        setText(v)
+        const k = Number(v)
+        if (k > 0 && k <= max) onCommit(k)
+      }}
+      onBlur={() => {
+        setFocused(false)
+        if (n > 0) onCommit(n)
+        else setText(String(value))
+      }}
+      onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+      className={cn('tabular h-7 w-16 border-x border-slate-200 text-center text-[13px] font-semibold outline-none focus:bg-navy-50/40', over && 'bg-red-50 text-red-700')}
+    />
+  )
+}

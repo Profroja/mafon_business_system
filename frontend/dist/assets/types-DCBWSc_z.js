@@ -1,0 +1,1 @@
+function e(e){let t=e?.qty??0,n=e?.sold??0,r=e?.transferred??0;return{initial:t+n+r,transferred:r,sold:n,remaining:t}}export{e as t};

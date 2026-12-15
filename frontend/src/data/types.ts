@@ -1,0 +1,241 @@
+// Shapes returned by the Django REST API (backend/), camelCased by djangorestframework-camel-case.
+
+export type Role = 'admin' | 'accountant' | 'auditor' | 'branch_manager' | 'sales' | 'storekeeper'
+
+export type NavKey =
+  | 'dashboard'
+  | 'pos'
+  | 'sales'
+  | 'dailySales'
+  | 'closing'
+  | 'cashflow'
+  | 'inventory'
+  | 'stockIn'
+  | 'transfers'
+  | 'expenses'
+  | 'customers'
+  | 'branches'
+  | 'reports'
+  | 'users'
+  | 'settings'
+export type Lang = 'sw' | 'en'
+export type Localized = { sw: string; en: string }
+
+export interface Branch {
+  id: string
+  code: string
+  name: string
+  location: string
+  region: string
+  phone: string
+  managerId: string | null
+  /** 'main' = Stoo Kuu: receives from suppliers, supplies branches, and also sells */
+  type: 'main' | 'branch'
+  status: 'active' | 'inactive'
+  openedAt: string
+}
+
+export interface User {
+  id: string
+  name: string
+  username: string
+  email: string
+  phone: string
+  role: Role
+  branchId: string | null
+  status: 'active' | 'blocked'
+  createdAt: string
+  lastLogin: string | null
+  /** Custom page access; null means the role's default pages */
+  permissions: NavKey[] | null
+}
+
+export interface Category {
+  id: string
+  name: Localized
+  icon: string
+}
+
+export interface Unit {
+  id: string
+  name: Localized
+}
+
+export interface Product {
+  id: string
+  sku: string
+  name: string
+  categoryId: string
+  unitId: string
+  buyPrice: number
+  sellPrice: number
+  minStock: number
+  description: string
+  image: string | null
+  createdAt: string
+}
+
+export interface StockLevel {
+  productId: string
+  branchId: string
+  /** what remains in the store now */
+  qty: number
+  /** net quantity sold here (sales minus cancelled sales) */
+  sold: number
+  /** quantity sent from here to other branches */
+  transferred: number
+}
+
+/** Stock columns shown in every stock table: Initial = Remaining + Sold, so it grows whenever quantity is added. */
+/** Initial Stock (everything that came in) − Transferred − Sold = Remaining */
+export function stockFigures(s: Pick<StockLevel, 'qty' | 'sold' | 'transferred'> | undefined) {
+  const remaining = s?.qty ?? 0
+  const sold = s?.sold ?? 0
+  const transferred = s?.transferred ?? 0
+  return { initial: remaining + sold + transferred, transferred, sold, remaining }
+}
+
+export interface Customer {
+  id: string
+  name: string
+  phone: string
+  email: string
+  address: string
+  branchId: string
+  createdAt: string
+}
+
+export interface Supplier {
+  id: string
+  name: string
+  phone: string
+  location: string
+}
+
+export type PaymentMethod = 'cash' | 'mpesa' | 'tigopesa' | 'airtel' | 'bank'
+
+export interface LineItem {
+  productId: string
+  qty: number
+  price: number
+}
+
+export interface Sale {
+  id: string
+  receiptNo: string
+  date: string
+  customerId: string | null
+  sellerId: string
+  branchId: string
+  items: LineItem[]
+  subtotal: number
+  discount: number
+  total: number
+  paymentMethod: PaymentMethod
+  reference: string
+  status: 'completed' | 'draft' | 'cancelled'
+}
+
+export interface StockReceipt {
+  id: string
+  code: string
+  date: string
+  /** Where the goods came from: a supplier directly, or the main store */
+  source: 'supplier' | 'main'
+  supplierId: string | null
+  branchId: string
+  items: LineItem[]
+  invoiceNo: string
+  note: string
+  receivedBy: string
+}
+
+export type TransferStatus = 'pending' | 'approved' | 'shipped' | 'received' | 'rejected'
+
+export interface Transfer {
+  id: string
+  code: string
+  date: string
+  fromBranchId: string
+  toBranchId: string
+  items: { productId: string; qty: number }[]
+  note: string
+  status: TransferStatus
+  requestedBy: string
+  history: { status: TransferStatus; at: string; by: string }[]
+}
+
+export type ExpenseCategory =
+  | 'rent'
+  | 'electricity'
+  | 'water'
+  | 'transport'
+  | 'salaries'
+  | 'maintenance'
+  | 'communication'
+  | 'security'
+  | 'waste'
+  | 'marketing'
+  | 'other'
+
+export interface Expense {
+  id: string
+  code: string
+  date: string
+  /** What the money was for, typed by the user */
+  purpose: string
+  /** Old fixed type, only on records made before Purpose existed */
+  category?: ExpenseCategory
+  amount: number
+  branchId: string
+  payee: string
+  note: string
+  status: 'pending' | 'approved' | 'rejected'
+  recordedBy: string
+  hasReceipt: boolean
+  receiptUrl: string | null
+  /** 'takings' = paid in cash from the day's sales (reduces cash on hand); 'office' = paid by the office/bank */
+}
+
+export interface StockCount {
+  id: string
+  date: string
+  branchId: string
+  countedBy: string
+  note: string
+  lines: { productId: string; system: number; counted: number }[]
+}
+
+/** End-of-day closing ("Funga Hesabu") for one branch and one day */
+export interface DailyClosing {
+  id: string
+  branchId: string
+  day: string // YYYY-MM-DD
+  status: 'submitted' | 'verified'
+  remarks: string
+  /** Totals snapshotted by the server when the day was closed */
+  total: number
+  expenseTotal: number
+  bank: number
+  lipaNamba: number
+  cashOnHand: number
+  submittedBy: string
+  submittedAt: string
+  verifiedBy: string | null
+  verifiedAt: string | null
+}
+
+export interface CompanySettings {
+  name: string
+  tin: string
+  vrn: string
+  phone: string
+  email: string
+  address: string
+  receiptPrefix: string
+  receiptFooter: string
+  lowStockAlerts: boolean
+  outOfStockAlerts: boolean
+  lowStockThresholdPct: number
+  notifyEmail: boolean
+}

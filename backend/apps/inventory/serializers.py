@@ -1,0 +1,277 @@
+from decimal import Decimal
+
+from django.db import transaction
+from django.utils import timezone
+from rest_framework import serializers
+
+from apps.common.access import sees_costs
+from apps.common.errors import BusinessError
+from apps.common.fields import Base64FileField
+from apps.common.models import Sequence
+from apps.common.viewsets import check_branch
+from apps.org.models import Branch, Category, Unit
+
+from .models import (
+    Product, StockCount, StockCountLine, StockLevel, StockMovement, StockReceipt, StockReceiptItem,
+    Supplier, Transfer, TransferEvent, TransferItem,
+)
+from .services import apply_stock, set_stock
+
+QTY = dict(max_digits=12, decimal_places=2)
+
+
+class KeepExistingFile(Base64FileField):
+    """Lets the client send back the URL it received without re-uploading the file."""
+
+    def to_internal_value(self, data):
+        if isinstance(data, str) and (data.startswith('/') or data.startswith('http')):
+            raise serializers.SkipField()
+        return super().to_internal_value(data)
+
+
+class SupplierSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Supplier
+        fields = ['id', 'name', 'phone', 'location']
+
+
+class InitialStockSerializer(serializers.Serializer):
+    branch_id = serializers.PrimaryKeyRelatedField(source='branch', queryset=Branch.objects.all())
+    qty = serializers.DecimalField(min_value=0, **QTY)
+
+
+class ProductSerializer(serializers.ModelSerializer):
+    category_id = serializers.PrimaryKeyRelatedField(source='category', queryset=Category.objects.all())
+    unit_id = serializers.PrimaryKeyRelatedField(source='unit', queryset=Unit.objects.all())
+    image = KeepExistingFile(allowed={'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp'}, max_bytes=2 * 1024 * 1024)
+    initial_stock = InitialStockSerializer(write_only=True, required=False, allow_null=True)
+
+    class Meta:
+        model = Product
+        fields = ['id', 'sku', 'name', 'category_id', 'unit_id', 'buy_price', 'sell_price', 'min_stock', 'description', 'image', 'created_at', 'initial_stock']
+        read_only_fields = ['id', 'created_at']
+
+    def validate_sku(self, value):
+        return value.strip().upper()
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        if not sees_costs(self.context['request'].user):
+            data['buy_price'] = 0  # sales staff do not see buying prices
+        return data
+
+    def create(self, validated_data):
+        initial = validated_data.pop('initial_stock', None)
+        user = self.context['request'].user
+        with transaction.atomic():
+            product = super().create(validated_data)
+            if initial and initial['qty'] > 0:
+                check_branch(user, initial['branch'])
+                apply_stock(product=product, branch=initial['branch'], change=initial['qty'], reason=StockMovement.Reason.OPENING, ref=product.sku, user=user)
+        return product
+
+    def update(self, instance, validated_data):
+        validated_data.pop('initial_stock', None)
+        return super().update(instance, validated_data)
+
+
+class StockLevelSerializer(serializers.ModelSerializer):
+    product_id = serializers.UUIDField(read_only=True)
+    branch_id = serializers.UUIDField(read_only=True)
+    # net quantity sold at this branch (sales minus cancelled sales), from the stock ledger
+    sold = serializers.DecimalField(read_only=True, **QTY)
+    # quantity sent from this branch to other branches
+    transferred = serializers.DecimalField(read_only=True, **QTY)
+
+    class Meta:
+        model = StockLevel
+        fields = ['product_id', 'branch_id', 'qty', 'sold', 'transferred']
+
+
+class AddStockSerializer(serializers.Serializer):
+    product_id = serializers.PrimaryKeyRelatedField(source='product', queryset=Product.objects.all())
+    branch_id = serializers.PrimaryKeyRelatedField(source='branch', queryset=Branch.objects.all())
+    qty = serializers.DecimalField(min_value=Decimal('0.01'), **QTY)
+    note = serializers.CharField(max_length=40, required=False, allow_blank=True, default='')
+
+
+class LineSerializer(serializers.Serializer):
+    product_id = serializers.PrimaryKeyRelatedField(source='product', queryset=Product.objects.all())
+    qty = serializers.DecimalField(min_value=Decimal('0.01'), **QTY)
+    price = serializers.IntegerField(min_value=0, required=False, default=0)
+
+
+def lines_out(items):
+    return [{'product_id': str(i.product_id), 'qty': float(i.qty), 'price': i.price} for i in items.all()]
+
+
+class StockReceiptSerializer(serializers.ModelSerializer):
+    supplier_id = serializers.PrimaryKeyRelatedField(source='supplier', queryset=Supplier.objects.all(), allow_null=True, required=False)
+    branch_id = serializers.PrimaryKeyRelatedField(source='branch', queryset=Branch.objects.all())
+    received_by = serializers.UUIDField(source='received_by_id', read_only=True)
+    items = LineSerializer(many=True, write_only=True)
+
+    class Meta:
+        model = StockReceipt
+        fields = ['id', 'code', 'date', 'source', 'supplier_id', 'branch_id', 'items', 'invoice_no', 'note', 'received_by']
+        read_only_fields = ['id', 'code']
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        data['items'] = lines_out(instance.items)
+        return data
+
+    def validate(self, attrs):
+        if not attrs.get('items'):
+            raise serializers.ValidationError({'items': 'Add at least one product.'})
+        if attrs['date'] > timezone.now():
+            raise serializers.ValidationError({'date': 'The date cannot be in the future.'})
+        if attrs['source'] == StockReceipt.Source.SUPPLIER:
+            if not attrs.get('supplier'):
+                raise serializers.ValidationError({'supplier_id': 'Choose a supplier.'})
+        else:
+            attrs['supplier'] = None
+            main = Branch.objects.filter(type=Branch.Type.MAIN).first()
+            if main is None:
+                raise BusinessError('No main store has been set up yet.', code='no_main_store')
+            if main.pk == attrs['branch'].pk:
+                raise serializers.ValidationError({'source': 'The main store cannot receive from itself.'})
+            attrs['main'] = main
+        return attrs
+
+    def create(self, validated_data):
+        user = self.context['request'].user
+        check_branch(user, validated_data['branch'])
+        items = validated_data.pop('items')
+        main = validated_data.pop('main', None)
+        with transaction.atomic():
+            receipt = StockReceipt.objects.create(code=f'GRN-{Sequence.next("grn"):04d}', received_by=user, **validated_data)
+            for it in items:
+                StockReceiptItem.objects.create(receipt=receipt, product=it['product'], qty=it['qty'], price=it.get('price') or 0)
+                if main:
+                    apply_stock(product=it['product'], branch=main, change=-it['qty'], reason=StockMovement.Reason.MAIN_OUT, ref=receipt.code, user=user)
+                apply_stock(product=it['product'], branch=receipt.branch, change=it['qty'], reason=StockMovement.Reason.RECEIPT, ref=receipt.code, user=user)
+        return receipt
+
+
+class TransferItemSerializer(serializers.Serializer):
+    product_id = serializers.PrimaryKeyRelatedField(source='product', queryset=Product.objects.all())
+    qty = serializers.DecimalField(min_value=Decimal('0.01'), **QTY)
+
+
+class TransferSerializer(serializers.ModelSerializer):
+    from_branch_id = serializers.PrimaryKeyRelatedField(source='from_branch', queryset=Branch.objects.all())
+    to_branch_id = serializers.PrimaryKeyRelatedField(source='to_branch', queryset=Branch.objects.all())
+    requested_by = serializers.UUIDField(source='requested_by_id', read_only=True)
+    items = TransferItemSerializer(many=True, write_only=True)
+
+    class Meta:
+        model = Transfer
+        fields = ['id', 'code', 'date', 'from_branch_id', 'to_branch_id', 'items', 'note', 'status', 'requested_by']
+        read_only_fields = ['id', 'code', 'date', 'status']
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        data['items'] = [{'product_id': str(i.product_id), 'qty': float(i.qty)} for i in instance.items.all()]
+        data['history'] = [{'status': e.status, 'at': e.at.isoformat(), 'by': str(e.by_id)} for e in instance.history.all()]
+        return data
+
+    def validate(self, attrs):
+        if attrs['from_branch'] == attrs['to_branch']:
+            raise serializers.ValidationError({'to_branch_id': 'Choose two different branches.'})
+        if not attrs.get('items'):
+            raise serializers.ValidationError({'items': 'Add at least one product.'})
+        user = self.context['request'].user
+        if user.role not in ('admin',) and user.branch_id not in (attrs['from_branch'].pk, attrs['to_branch'].pk):
+            raise serializers.ValidationError({'from_branch_id': 'A transfer must involve your branch.'})
+        return attrs
+
+    def create(self, validated_data):
+        user = self.context['request'].user
+        items = validated_data.pop('items')
+        with transaction.atomic():
+            tr = Transfer.objects.create(code=f'TRF-{Sequence.next("transfer"):04d}', requested_by=user, **validated_data)
+            for it in items:
+                TransferItem.objects.create(transfer=tr, product=it['product'], qty=it['qty'])
+            TransferEvent.objects.create(transfer=tr, status=Transfer.Status.PENDING, by=user)
+            if user.role == 'admin':  # the General Manager's own transfer is approved and sent at once
+                _ship(tr, user)
+        return tr
+
+
+def transfer_actions(tr: Transfer, user) -> list[str]:
+    """Same rules as nextActions() in frontend/src/pages/Transfers.tsx.
+
+    Simple flow: the General Manager approves and ships in one step (pending -> shipped),
+    then the receiving branch confirms arrival (shipped -> received)."""
+    if user.role in ('auditor', 'accountant'):
+        return []
+    admin = user.role == 'admin'
+    at_to = user.branch_id == tr.to_branch_id
+    if tr.status in ('pending', 'approved') and admin:  # 'approved' only exists on older records
+        return ['shipped', 'rejected']
+    if tr.status == 'shipped' and (admin or (at_to and user.role in ('branch_manager', 'storekeeper'))):
+        return ['received']
+    return []
+
+
+def _ship(tr: Transfer, user):
+    for it in tr.items.select_related('product'):
+        apply_stock(product=it.product, branch=tr.from_branch, change=-it.qty, reason=StockMovement.Reason.TRANSFER_OUT, ref=tr.code, user=user)
+    tr.status = Transfer.Status.SHIPPED
+    tr.save(update_fields=['status', 'updated_at'])
+    TransferEvent.objects.create(transfer=tr, status=Transfer.Status.SHIPPED, by=user)
+
+
+def change_transfer_status(tr: Transfer, new_status: str, user):
+    if new_status not in transfer_actions(tr, user):
+        raise BusinessError('You cannot make this change to the transfer.', code='transfer_action_denied', status_code=403)
+    with transaction.atomic():
+        tr = Transfer.objects.select_for_update().get(pk=tr.pk)
+        if new_status not in transfer_actions(tr, user):  # re-check after lock
+            raise BusinessError('This transfer has already changed.', code='stale')
+        for it in tr.items.select_related('product'):
+            if new_status == 'shipped':
+                apply_stock(product=it.product, branch=tr.from_branch, change=-it.qty, reason=StockMovement.Reason.TRANSFER_OUT, ref=tr.code, user=user)
+            elif new_status == 'received':
+                apply_stock(product=it.product, branch=tr.to_branch, change=it.qty, reason=StockMovement.Reason.TRANSFER_IN, ref=tr.code, user=user)
+        tr.status = new_status
+        tr.save(update_fields=['status', 'updated_at'])
+        TransferEvent.objects.create(transfer=tr, status=new_status, by=user)
+    return tr
+
+
+class CountLineSerializer(serializers.Serializer):
+    product_id = serializers.PrimaryKeyRelatedField(source='product', queryset=Product.objects.all())
+    counted = serializers.DecimalField(min_value=0, **QTY)
+
+
+class StockCountSerializer(serializers.ModelSerializer):
+    branch_id = serializers.PrimaryKeyRelatedField(source='branch', queryset=Branch.objects.all())
+    counted_by = serializers.UUIDField(source='counted_by_id', read_only=True)
+    lines = CountLineSerializer(many=True, write_only=True)
+
+    class Meta:
+        model = StockCount
+        fields = ['id', 'date', 'branch_id', 'counted_by', 'note', 'lines']
+        read_only_fields = ['id', 'date']
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        data['lines'] = [{'product_id': str(l.product_id), 'system': float(l.system), 'counted': float(l.counted)} for l in instance.lines.all()]
+        return data
+
+    def create(self, validated_data):
+        user = self.context['request'].user
+        check_branch(user, validated_data['branch'])
+        lines = validated_data.pop('lines')
+        if not lines:
+            raise serializers.ValidationError({'lines': 'Count at least one product.'})
+        with transaction.atomic():
+            count = StockCount.objects.create(counted_by=user, **validated_data)
+            for ln in lines:
+                level = StockLevel.objects.filter(product=ln['product'], branch=count.branch).first()
+                system = level.qty if level else 0
+                StockCountLine.objects.create(count=count, product=ln['product'], system=system, counted=ln['counted'])
+                set_stock(product=ln['product'], branch=count.branch, qty=ln['counted'], ref=f'COUNT-{str(count.pk)[:8]}', user=user)
+        return count
