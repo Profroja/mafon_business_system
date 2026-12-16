@@ -53,6 +53,7 @@ export default function Users() {
             {u.id === me.id && <span className="ml-1.5 rounded bg-navy-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-navy-700">{t('users.you')}</span>}
           </p>
           <p className="text-xs text-slate-400">{u.email}</p>
+          <p className="mt-0.5 text-xs font-medium text-navy-700 lg:hidden">{L.branch(u.branchId)?.name ?? t('users.allBranchesAccess')}</p>
         </div>
       ),
       sortValue: (u) => u.name,
