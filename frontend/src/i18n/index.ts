@@ -7,7 +7,7 @@ const saved = typeof localStorage !== 'undefined' ? localStorage.getItem('mafon-
 
 i18n.use(initReactI18next).init({
   resources: { sw: { translation: sw }, en: { translation: en } },
-  lng: saved === 'sw' ? 'sw' : 'en',
+  lng: saved === 'en' ? 'en' : 'sw', // Swahili unless the user switched to English
   fallbackLng: 'en',
   interpolation: { escapeValue: false },
 })
