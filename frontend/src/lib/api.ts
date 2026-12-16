@@ -73,3 +73,30 @@ export function fileToDataUrl(file: File): Promise<string> {
     r.readAsDataURL(file)
   })
 }
+
+/**
+ * Photo or PDF for upload as a data URL. Camera photos are scaled down (longest side 1600 px, JPEG)
+ * so they stay well under the server's 5 MB limit; PDFs and small images are sent as they are.
+ */
+export async function attachmentDataUrl(file: File): Promise<string> {
+  if (!file.type.startsWith('image/') || file.size < 400 * 1024) return fileToDataUrl(file)
+  const url = URL.createObjectURL(file)
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const i = new Image()
+      i.onload = () => resolve(i)
+      i.onerror = reject
+      i.src = url
+    })
+    const scale = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight))
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.round(img.naturalWidth * scale)
+    canvas.height = Math.round(img.naturalHeight * scale)
+    canvas.getContext('2d')!.drawImage(img, 0, 0, canvas.width, canvas.height)
+    return canvas.toDataURL('image/jpeg', 0.82)
+  } catch {
+    return fileToDataUrl(file)
+  } finally {
+    URL.revokeObjectURL(url)
+  }
+}

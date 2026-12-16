@@ -43,6 +43,8 @@ class Sale(BaseModel):
     total = models.PositiveBigIntegerField(default=0)
     payment_method = models.CharField(max_length=10, choices=Payment.choices, default=Payment.CASH)
     reference = models.CharField(max_length=60, blank=True)
+    # Photo or PDF of the payment proof (M-Pesa message, bank slip, written receipt), taken at the point of sale
+    attachment = models.FileField(upload_to='sale-receipts/', blank=True, null=True)
     status = models.CharField(max_length=10, choices=Status.choices)
     cancelled_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.PROTECT, related_name='+')
     cancelled_at = models.DateTimeField(null=True, blank=True)

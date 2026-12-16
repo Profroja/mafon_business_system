@@ -9,6 +9,7 @@ import { NoBranchesYet, ProductThumb, payColor, payIcon, useLookups } from '@/co
 import { useData, branchMin } from '@/store/data'
 import { companyWide, useCurrentUser, useScopeBranch } from '@/store/session'
 import { toastError } from '@/lib/errors'
+import { AttachmentLink, AttachmentPicker, type Attachment } from '@/components/AttachmentPicker'
 import { loc } from '@/i18n'
 import type { PaymentMethod, Sale } from '@/data/types'
 import { cn, fmtDateTime, num, tzs } from '@/lib/utils'
@@ -41,6 +42,7 @@ export default function Pos() {
   const [confirm, setConfirm] = useState(false)
   const [saving, setSaving] = useState(false)
   const [done, setDone] = useState<Sale | null>(null)
+  const [attach, setAttach] = useState<Attachment | null>(null)
   const cartRef = useRef<HTMLDivElement>(null)
 
   const qtyOf = (productId: string) => stock.find((s) => s.productId === productId && s.branchId === branchId)?.qty ?? 0
@@ -92,6 +94,7 @@ export default function Pos() {
     setMethod('cash')
     setReference('')
     setCustomerId('')
+    setAttach(null)
   }
 
   /** Errors propagate so the confirm dialog (completing) or the caller (draft) can show them */
@@ -104,6 +107,7 @@ export default function Pos() {
       paymentMethod: method,
       reference: method === 'cash' ? '' : reference,
       status,
+      attachmentFile: attach?.url ?? null,
     })
     if (status === 'draft') {
       toast.success(t('sales.drafted', { receipt: sale.receiptNo }))
@@ -167,7 +171,7 @@ export default function Pos() {
                 onClick={() => setCat(c.id)}
                 className={cn(
                   'shrink-0 cursor-pointer rounded-full border px-3.5 py-1.5 text-[13px] font-medium whitespace-nowrap transition',
-                  (cat === c.id || (c.id === 'all' && !shownCats.some((x) => x.id === cat))) ? 'border-navy-900 bg-navy-900 text-white' : 'border-line bg-white text-slate-600 hover:border-slate-300',
+                  cat === c.id || (c.id === 'all' && !shownCats.some((x) => x.id === cat)) ? 'border-navy-900 bg-navy-900 text-white' : 'border-line bg-white text-slate-600 hover:border-slate-300',
                 )}
               >
                 {loc(c.name)}
@@ -203,9 +207,7 @@ export default function Pos() {
               )
             })}
           </div>
-          {list.length === 0 && (
-            <p className="py-16 text-center text-sm text-slate-500">{here.length === 0 ? t('sales.noStockHere') : t('common.noResults')}</p>
-          )}
+          {list.length === 0 && <p className="py-16 text-center text-sm text-slate-500">{here.length === 0 ? t('sales.noStockHere') : t('common.noResults')}</p>}
         </div>
 
         {/* Cart */}
@@ -269,13 +271,19 @@ export default function Pos() {
                             value={l.price ? l.price.toLocaleString('en-US') : ''}
                             onChange={(e) => setPrice(l.productId, Number(e.target.value.replace(/\D/g, '')) || 0)}
                             title={t('sales.editPrice')}
-                            className={cn('tabular h-6 w-24 rounded-md border border-transparent bg-slate-50 px-1.5 text-xs font-medium text-slate-700 outline-none hover:border-slate-200 focus:border-navy-400 focus:bg-white', l.price !== l.p.sellPrice && 'border-amber-300 bg-amber-50 text-amber-800')}
+                            className={cn(
+                              'tabular h-6 w-24 rounded-md border border-transparent bg-slate-50 px-1.5 text-xs font-medium text-slate-700 outline-none hover:border-slate-200 focus:border-navy-400 focus:bg-white',
+                              l.price !== l.p.sellPrice && 'border-amber-300 bg-amber-50 text-amber-800',
+                            )}
                           />
                           <span>/ {loc(L.unit(l.p.unitId)?.name).toLowerCase()}</span>
                         </div>
                         <div className="mt-2 flex items-center justify-between">
                           <div className="flex items-center rounded-lg border border-slate-200">
-                            <button onClick={() => (l.qty <= 1 ? remove(l.productId) : setQty(l.productId, l.qty - 1))} className="grid size-7 cursor-pointer place-items-center text-slate-500 hover:text-slate-900">
+                            <button
+                              onClick={() => (l.qty <= 1 ? remove(l.productId) : setQty(l.productId, l.qty - 1))}
+                              className="grid size-7 cursor-pointer place-items-center text-slate-500 hover:text-slate-900"
+                            >
                               {l.qty <= 1 ? <Trash2 className="size-3.5" /> : <Minus className="size-3.5" />}
                             </button>
                             <QtyInput value={l.qty} max={qtyOf(l.productId)} onCommit={(n) => setQty(l.productId, n)} />
@@ -334,7 +342,16 @@ export default function Pos() {
                     )
                   })}
                 </div>
-                {method !== 'cash' && <Input className="mt-2 h-9" value={reference} onChange={(e) => setReference(e.target.value.toUpperCase())} placeholder={`${t('sales.reference')} · ${t('sales.referencePh')}`} />}
+                {method !== 'cash' && (
+                  <Input className="mt-2 h-9" value={reference} onChange={(e) => setReference(e.target.value.toUpperCase())} placeholder={`${t('sales.reference')} · ${t('sales.referencePh')}`} />
+                )}
+              </div>
+
+              <div>
+                <p className="label">
+                  {t('sales.attachment')} <span className="font-normal text-slate-400">· {t('common.optional')}</span>
+                </p>
+                <AttachmentPicker value={attach} onChange={setAttach} />
               </div>
 
               <div className="grid grid-cols-[auto_1fr] gap-2">
@@ -352,7 +369,10 @@ export default function Pos() {
 
       {/* Mobile cart bar */}
       {lines.length > 0 && (
-        <button onClick={() => cartRef.current?.scrollIntoView({ behavior: 'smooth' })} className="fixed inset-x-4 bottom-4 z-20 flex cursor-pointer items-center justify-between rounded-xl bg-navy-900 px-5 py-3.5 text-white shadow-[var(--shadow-pop)] lg:hidden">
+        <button
+          onClick={() => cartRef.current?.scrollIntoView({ behavior: 'smooth' })}
+          className="fixed inset-x-4 bottom-4 z-20 flex cursor-pointer items-center justify-between rounded-xl bg-navy-900 px-5 py-3.5 text-white shadow-[var(--shadow-pop)] lg:hidden"
+        >
           <span className="flex items-center gap-2 text-sm font-medium">
             <ShoppingCart className="size-4" /> {t('sales.cart')} · {t('sales.itemsInCart', { n: lines.length })}
           </span>
@@ -427,19 +447,25 @@ export function ReceiptView({ sale }: { sale: Sale }) {
             <CheckCircle2 className="size-6" />
           </span>
           <p className="mt-2 text-2xl font-bold text-slate-900">{tzs(sale.total)}</p>
-          <p className="text-[13px] text-slate-500">{sale.receiptNo} · {fmtDateTime(sale.date)}</p>
+          <p className="text-[13px] text-slate-500">
+            {sale.receiptNo} · {fmtDateTime(sale.date)}
+          </p>
         </div>
       )}
       <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/60 p-4 text-[13px]">
         <p className="text-center text-xs font-bold tracking-wider text-slate-800">{settings.name}</p>
-        <p className="text-center text-[11px] text-slate-500">{L.branch(sale.branchId)?.name} · TIN {settings.tin}</p>
+        <p className="text-center text-[11px] text-slate-500">
+          {L.branch(sale.branchId)?.name} · TIN {settings.tin}
+        </p>
         <div className="my-3 border-t border-dashed border-slate-300" />
         <ul className="space-y-2">
           {sale.items.map((i) => (
             <li key={i.productId} className="flex justify-between gap-3">
               <span className="text-slate-700">
                 {L.product(i.productId)?.name}
-                <span className="block text-[11.5px] text-slate-400">{num(i.qty)} × {tzs(i.price)}</span>
+                <span className="block text-[11.5px] text-slate-400">
+                  {num(i.qty)} × {tzs(i.price)}
+                </span>
               </span>
               <span className="tabular font-medium text-slate-900">{tzs(i.qty * i.price)}</span>
             </li>
@@ -447,15 +473,44 @@ export function ReceiptView({ sale }: { sale: Sale }) {
         </ul>
         <div className="my-3 border-t border-dashed border-slate-300" />
         <dl className="space-y-1">
-          <div className="flex justify-between text-slate-600"><dt>{t('sales.subtotal')}</dt><dd className="tabular">{tzs(subtotal)}</dd></div>
-          {sale.discount > 0 && <div className="flex justify-between text-slate-600"><dt>{t('sales.discount')}</dt><dd className="tabular">−{tzs(sale.discount)}</dd></div>}
-          <div className="flex justify-between font-semibold text-slate-900"><dt>{t('common.total')}</dt><dd className="tabular">{tzs(sale.total)}</dd></div>
-          <div className="flex justify-between text-slate-600"><dt>{t('sales.paymentMethod')}</dt><dd>{t(`payment.${sale.paymentMethod}`)}{sale.reference && ` · ${sale.reference}`}</dd></div>
-          <div className="flex justify-between text-slate-600"><dt>{t('sales.customer')}</dt><dd>{L.customer(sale.customerId)?.name ?? t('sales.walkIn')}</dd></div>
-          <div className="flex justify-between text-slate-600"><dt>{t('sales.seller')}</dt><dd>{L.user(sale.sellerId)?.name}</dd></div>
+          <div className="flex justify-between text-slate-600">
+            <dt>{t('sales.subtotal')}</dt>
+            <dd className="tabular">{tzs(subtotal)}</dd>
+          </div>
+          {sale.discount > 0 && (
+            <div className="flex justify-between text-slate-600">
+              <dt>{t('sales.discount')}</dt>
+              <dd className="tabular">−{tzs(sale.discount)}</dd>
+            </div>
+          )}
+          <div className="flex justify-between font-semibold text-slate-900">
+            <dt>{t('common.total')}</dt>
+            <dd className="tabular">{tzs(sale.total)}</dd>
+          </div>
+          <div className="flex justify-between text-slate-600">
+            <dt>{t('sales.paymentMethod')}</dt>
+            <dd>
+              {t(`payment.${sale.paymentMethod}`)}
+              {sale.reference && ` · ${sale.reference}`}
+            </dd>
+          </div>
+          <div className="flex justify-between text-slate-600">
+            <dt>{t('sales.customer')}</dt>
+            <dd>{L.customer(sale.customerId)?.name ?? t('sales.walkIn')}</dd>
+          </div>
+          <div className="flex justify-between text-slate-600">
+            <dt>{t('sales.seller')}</dt>
+            <dd>{L.user(sale.sellerId)?.name}</dd>
+          </div>
         </dl>
         <p className="mt-3 text-center text-[11px] text-slate-400">{settings.receiptFooter}</p>
       </div>
+      {sale.attachmentUrl && (
+        <div className="mt-4">
+          <p className="label">{t('sales.attachment')}</p>
+          <AttachmentLink url={sale.attachmentUrl} label={t('sales.viewAttachment')} />
+        </div>
+      )}
     </div>
   )
 }
@@ -491,8 +546,12 @@ function NewCustomerModal({ open, onClose, onSave }: { open: boolean; onClose: (
       title={t('sales.newCustomer')}
       footer={
         <>
-          <Button variant="secondary" onClick={onClose}>{t('common.cancel')}</Button>
-          <Button onClick={submit} loading={busy}>{t('common.save')}</Button>
+          <Button variant="secondary" onClick={onClose}>
+            {t('common.cancel')}
+          </Button>
+          <Button onClick={submit} loading={busy}>
+            {t('common.save')}
+          </Button>
         </>
       }
     >
@@ -529,7 +588,11 @@ function QtyInput({ value, max, onCommit }: { value: number; max: number; onComm
         e.target.select()
       }}
       onChange={(e) => {
-        const v = e.target.value.replace(',', '.').replace(/[^\d.]/g, '').replace(/(\..*)\./g, '$1').replace(/^(\d*\.\d{0,2}).*$/, '$1')
+        const v = e.target.value
+          .replace(',', '.')
+          .replace(/[^\d.]/g, '')
+          .replace(/(\..*)\./g, '$1')
+          .replace(/^(\d*\.\d{0,2}).*$/, '$1')
         setText(v)
         const k = Number(v)
         if (k > 0 && k <= max) onCommit(k)

@@ -6,6 +6,7 @@ import type {
   CompanySettings,
   Customer,
   DailyClosing,
+  Remittance,
   Expense,
   PaymentMethod,
   Product,
@@ -50,6 +51,7 @@ const collections = {
   expenses: '/expenses',
   counts: '/stock-counts',
   closings: '/closings',
+  remittances: '/remittances',
 } as const
 type CollectionKey = keyof typeof collections
 
@@ -61,6 +63,8 @@ export interface NewSale {
   paymentMethod: PaymentMethod
   reference: string
   status: 'completed' | 'draft'
+  /** photo/PDF of the payment proof as a data URL */
+  attachmentFile?: string | null
 }
 
 interface DataState {
@@ -79,6 +83,7 @@ interface DataState {
   expenses: Expense[]
   counts: StockCount[]
   closings: DailyClosing[]
+  remittances: Remittance[]
   settings: CompanySettings
 
   /** Load everything this user may see. Endpoints the user has no access to load as empty lists. */
@@ -102,7 +107,8 @@ interface DataState {
   updateBranch: (id: string, patch: Partial<Branch>) => Promise<void>
   addUser: (u: Partial<User> & { password: string }) => Promise<void>
   updateUser: (id: string, patch: Partial<User> & { password?: string }) => Promise<User>
-  submitClosing: (c: { branchId: string; day: string; remarks: string }) => Promise<void>
+  submitClosing: (c: { branchId: string; day: string; remarks: string; deposited?: number; depositReference?: string; depositSlipFile?: string | null }) => Promise<void>
+  addRemittance: (r: Omit<Remittance, 'id' | 'recordedBy' | 'receiptUrl'> & { receiptFile: string }) => Promise<void>
   verifyClosing: (id: string) => Promise<void>
   addCount: (c: { branchId: string; lines: { productId: string; counted: number }[] }) => Promise<void>
   /** Add Quantity: more of an existing product arrived at a store */
@@ -131,6 +137,7 @@ const empty = {
   expenses: [],
   counts: [],
   closings: [],
+  remittances: [],
   settings: emptySettings,
 }
 
@@ -249,6 +256,10 @@ export const useData = create<DataState>((set, getState) => ({
   submitClosing: async (c) => {
     const full = await post<DailyClosing>('/closings', c)
     set((s) => ({ closings: upsert(s.closings, full) }))
+  },
+  addRemittance: async (r) => {
+    const full = await post<Remittance>('/remittances', r)
+    set((s) => ({ remittances: upsert(s.remittances, full) }))
   },
   verifyClosing: async (id) => {
     const full = await post<DailyClosing>(`/closings/${id}/verify`)

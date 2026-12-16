@@ -11,7 +11,7 @@ from apps.common.viewsets import check_branch
 from apps.org.models import Branch
 
 from .models import DailyClosing, Expense, Remittance
-from .services import assert_day_open, assert_no_pending_expenses, day_money
+from .services import assert_day_open, assert_no_pending_expenses, day_money, safe_balance
 
 
 class ExpenseSerializer(serializers.ModelSerializer):
@@ -64,14 +64,22 @@ class DailyClosingSerializer(serializers.ModelSerializer):
     branch_id = serializers.PrimaryKeyRelatedField(source='branch', queryset=Branch.objects.all())
     submitted_by = serializers.UUIDField(source='submitted_by_id', read_only=True)
     verified_by = serializers.UUIDField(source='verified_by_id', read_only=True, allow_null=True)
+    deposited = serializers.IntegerField(min_value=0, required=False, default=0)
+    deposit_slip_file = Base64FileField(source='deposit_slip', write_only=True)
+    deposit_slip_url = serializers.SerializerMethodField()
+    kept_in_safe = serializers.IntegerField(read_only=True)
 
     class Meta:
         model = DailyClosing
         fields = [
             'id', 'branch_id', 'day', 'status', 'remarks', 'total', 'expense_total', 'bank', 'lipa_namba', 'cash_on_hand',
+            'deposited', 'deposit_reference', 'deposit_slip_file', 'deposit_slip_url', 'kept_in_safe',
             'submitted_by', 'submitted_at', 'verified_by', 'verified_at',
         ]
         read_only_fields = ['id', 'status', 'total', 'expense_total', 'bank', 'lipa_namba', 'cash_on_hand', 'submitted_at', 'verified_at']
+
+    def get_deposit_slip_url(self, obj):
+        return obj.deposit_slip.url if obj.deposit_slip else None
 
     def validate(self, attrs):
         if attrs['day'] > local_day():
@@ -85,6 +93,15 @@ class DailyClosingSerializer(serializers.ModelSerializer):
         check_branch(user, validated_data['branch'])
         assert_no_pending_expenses(validated_data['branch'], validated_data['day'])
         totals = day_money(validated_data['branch'], validated_data['day'])
+        # The day's cash goes to the bank (slip required) and/or into the safe
+        deposited = validated_data.get('deposited', 0)
+        if deposited > max(totals['cash_on_hand'], 0):
+            raise serializers.ValidationError({'deposited': 'The bank deposit cannot be more than the cash on hand.'})
+        if deposited and not validated_data.get('deposit_slip'):
+            raise serializers.ValidationError({'deposit_slip_file': 'Attach the bank deposit slip.'})
+        if not deposited:
+            validated_data.pop('deposit_slip', None)
+            validated_data['deposit_reference'] = ''
         try:
             with transaction.atomic():
                 return DailyClosing.objects.create(submitted_by=user, **validated_data, **totals)
@@ -107,11 +124,22 @@ def verify_closing(closing: DailyClosing, user) -> DailyClosing:
 class RemittanceSerializer(serializers.ModelSerializer):
     branch_id = serializers.PrimaryKeyRelatedField(source='branch', queryset=Branch.objects.all())
     recorded_by = serializers.UUIDField(source='recorded_by_id', read_only=True)
+    channel = serializers.ChoiceField(choices=[Remittance.Channel.BANK, Remittance.Channel.OTHER])
+    receipt_file = Base64FileField(source='receipt', write_only=True)
+    receipt_url = serializers.SerializerMethodField()
 
     class Meta:
         model = Remittance
-        fields = ['id', 'date', 'branch_id', 'amount', 'channel', 'recipient', 'reference', 'note', 'recorded_by']
+        fields = ['id', 'date', 'branch_id', 'amount', 'channel', 'recipient', 'reference', 'note', 'recorded_by', 'receipt_file', 'receipt_url']
         read_only_fields = ['id']
+
+    def get_receipt_url(self, obj):
+        return obj.receipt.url if obj.receipt else None
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        data['channel'] = instance.channel  # older records may use other channels
+        return data
 
     def validate_amount(self, value):
         if value <= 0:
@@ -121,9 +149,24 @@ class RemittanceSerializer(serializers.ModelSerializer):
     def validate(self, attrs):
         if attrs['date'] > timezone.now():
             raise serializers.ValidationError({'date': 'The date cannot be in the future.'})
+        if not attrs.get('recipient', '').strip():
+            raise serializers.ValidationError({'recipient': 'This field is required.'})
+        if not attrs.get('receipt'):
+            raise serializers.ValidationError({'receipt_file': 'Attach the receipt.'})
         return attrs
 
     def create(self, validated_data):
         user = self.context['request'].user
-        check_branch(user, validated_data['branch'])
-        return Remittance.objects.create(recorded_by=user, **validated_data)
+        branch = validated_data['branch']
+        check_branch(user, branch)
+        with transaction.atomic():
+            # Lock the branch so two people cannot take out the same cash at once
+            Branch.objects.select_for_update().get(pk=branch.pk)
+            available = safe_balance(branch)
+            if validated_data['amount'] > available:
+                raise BusinessError(
+                    f'Only {available:,} is in the safe of {branch.name}.',
+                    code='safe_short',
+                    params={'available': available, 'branch': branch.name},
+                )
+            return Remittance.objects.create(recorded_by=user, **validated_data)

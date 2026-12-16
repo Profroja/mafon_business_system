@@ -6,6 +6,7 @@ from rest_framework import serializers
 
 from apps.common.access import can_approve, company_wide
 from apps.common.errors import BusinessError
+from apps.common.fields import Base64FileField
 from apps.common.models import Sequence
 from apps.common.time import local_day
 from apps.common.viewsets import check_branch
@@ -38,11 +39,16 @@ class SaleSerializer(serializers.ModelSerializer):
     seller_id = serializers.UUIDField(read_only=True)
     items = SaleLineSerializer(many=True, write_only=True)
     status = serializers.ChoiceField(choices=['completed', 'draft'])
+    attachment_file = Base64FileField(source='attachment', write_only=True)
+    attachment_url = serializers.SerializerMethodField()
 
     class Meta:
         model = Sale
-        fields = ['id', 'receipt_no', 'date', 'customer_id', 'seller_id', 'branch_id', 'items', 'subtotal', 'discount', 'total', 'payment_method', 'reference', 'status']
+        fields = ['id', 'receipt_no', 'date', 'customer_id', 'seller_id', 'branch_id', 'items', 'subtotal', 'discount', 'total', 'payment_method', 'reference', 'status', 'attachment_file', 'attachment_url']
         read_only_fields = ['id', 'receipt_no', 'date', 'subtotal', 'total']
+
+    def get_attachment_url(self, obj):
+        return obj.attachment.url if obj.attachment else None
 
     def to_representation(self, instance):
         data = super().to_representation(instance)

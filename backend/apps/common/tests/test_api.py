@@ -191,6 +191,21 @@ class StockFlowTests(Base):
         self.assertEqual(r.json()['code'], 'insufficient_stock')
         self.assertEqual(self.qty(self.b1), Decimal('7'))
 
+    def test_sale_keeps_receipt_photo(self):
+        import base64, tempfile
+        from django.test import override_settings
+        png = 'data:image/png;base64,' + base64.b64encode(b'\x89PNG\r\n\x1a\n' + b'0' * 64).decode()
+        with tempfile.TemporaryDirectory() as media, override_settings(MEDIA_ROOT=media):
+            c = self.client_for(self.sales1)
+            r = c.post('/api/sales', {'items': [{'productId': str(self.prod.pk), 'qty': 1, 'price': 28000}], 'paymentMethod': 'mpesa', 'status': 'completed', 'attachmentFile': png}, format='json')
+            self.assertEqual(r.status_code, 201, r.content)
+            self.assertTrue(r.json()['attachmentUrl'].startswith('/media/sale-receipts/'))
+            self.assertNotIn('attachmentFile', r.json())
+            plain = c.post('/api/sales', {'items': [{'productId': str(self.prod.pk), 'qty': 1, 'price': 28000}], 'status': 'completed'}, format='json').json()
+            self.assertIsNone(plain['attachmentUrl'])
+            bad = c.post('/api/sales', {'items': [{'productId': str(self.prod.pk), 'qty': 1, 'price': 28000}], 'status': 'completed', 'attachmentFile': 'data:text/html;base64,PGI+'}, format='json')
+            self.assertEqual(bad.status_code, 400)
+
     def test_cancel_returns_stock(self):
         sale = self.client_for(self.sales1).post('/api/sales', {'items': [{'productId': str(self.prod.pk), 'qty': 2, 'price': 28000}], 'status': 'completed'}, format='json').json()
         self.assertEqual(self.client_for(self.sales1).post(f"/api/sales/{sale['id']}/status", {'status': 'cancelled'}, format='json').status_code, 403)
@@ -262,6 +277,70 @@ class ClosingTests(Base):
         self.assertEqual(c.post(f"/api/closings/{body['id']}/verify").status_code, 403)
         r = self.client_for(self.acc).post(f"/api/closings/{body['id']}/verify")
         self.assertEqual(r.json()['status'], 'verified')
+
+
+class CashCustodyTests(Base):
+    """Closing says where the day's cash went (bank with slip, or the safe); cash leaves the safe later with a receipt."""
+
+    def setUp(self):
+        import base64, tempfile
+        from django.test import override_settings
+
+        self._media = tempfile.TemporaryDirectory()
+        self._ovr = override_settings(MEDIA_ROOT=self._media.name)
+        self._ovr.enable()
+        self.png = 'data:image/png;base64,' + base64.b64encode(b'\x89PNG\r\n\x1a\n' + b'0' * 64).decode()
+
+    def tearDown(self):
+        self._ovr.disable()
+        self._media.cleanup()
+
+    def close_with_cash(self, **extra):
+        from django.utils import timezone
+
+        c = self.client_for(self.sales1)
+        if not hasattr(self, '_sold'):  # one cash sale of 84,000 for the day
+            c.post('/api/sales', {'items': [{'productId': str(self.prod.pk), 'qty': 3, 'price': 28000}], 'paymentMethod': 'cash', 'status': 'completed'}, format='json')
+            self._sold = True
+        return c.post('/api/closings', {'branchId': str(self.b1.pk), 'day': timezone.localdate().isoformat(), **extra}, format='json')
+
+    def test_deposit_needs_slip_and_cannot_exceed_cash(self):
+        r = self.close_with_cash(deposited=50000)
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('depositSlipFile', r.json()['fields'])
+        r = self.close_with_cash(deposited=90000, depositSlipFile=self.png)
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('deposited', r.json()['fields'])
+        r = self.close_with_cash(deposited=50000, depositSlipFile=self.png, depositReference='CRDB-1')
+        self.assertEqual(r.status_code, 201, r.content)
+        body = r.json()
+        self.assertEqual((body['cashOnHand'], body['deposited'], body['keptInSafe']), (84000, 50000, 34000))
+        self.assertTrue(body['depositSlipUrl'].startswith('/media/deposit-slips/'))
+
+    def test_cash_out_of_safe(self):
+        from django.utils import timezone
+
+        self.assertEqual(self.close_with_cash().json()['keptInSafe'], 84000)  # all of it into the safe
+        m = self.client_for(self.mgr1)
+        base = {'date': timezone.now().isoformat(), 'branchId': str(self.b1.pk), 'channel': 'bank', 'recipient': 'CRDB – Akaunti ya Kampuni', 'reference': 'SLIP-9'}
+        r = m.post('/api/remittances', {**base, 'amount': 30000}, format='json')
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('receiptFile', r.json()['fields'])
+        r = m.post('/api/remittances', {**base, 'amount': 30000, 'receiptFile': self.png}, format='json')
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertTrue(r.json()['receiptUrl'].startswith('/media/cash-out/'))
+        r = m.post('/api/remittances', {**base, 'channel': 'other', 'recipient': 'Malipo ya fundi', 'amount': 60000, 'receiptFile': self.png}, format='json')
+        self.assertEqual((r.status_code, r.json()['code']), (400, 'safe_short'))
+        self.assertEqual(r.json()['params']['available'], 54000)
+        r = m.post('/api/remittances', {**base, 'channel': 'other', 'recipient': 'Malipo ya fundi', 'amount': 54000, 'receiptFile': self.png}, format='json')
+        self.assertEqual(r.status_code, 201, r.content)
+        from apps.finance.services import safe_balance
+        self.assertEqual(safe_balance(self.b1), 0)
+        # Auditor and accountant see it; the auditor cannot record; other branches cannot
+        self.assertEqual(len(self.client_for(self.aud).get('/api/remittances').json()), 2)
+        self.assertEqual(len(self.client_for(self.acc).get('/api/remittances').json()), 2)
+        self.assertEqual(self.client_for(self.aud).post('/api/remittances', {**base, 'amount': 1, 'receiptFile': self.png}, format='json').status_code, 403)
+        self.assertEqual(len(self.client_for(self.mgr2).get('/api/remittances').json()), 0)
 
 
 class EndpointSmokeTests(Base):

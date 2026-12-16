@@ -54,3 +54,16 @@ def day_money(branch, day: date) -> dict:
         'lipa_namba': lipa,
         'cash_on_hand': total - expense_total - bank - lipa,
     }
+
+
+def safe_balance(branch, exclude_remittance=None) -> int:
+    """Cash in the branch safe: what closed days put in (cash on hand not banked) minus what was taken out since."""
+    from django.db.models import F, Sum
+
+    from .models import Remittance
+
+    kept = DailyClosing.objects.filter(branch=branch).aggregate(v=Sum(F('cash_on_hand') - F('deposited')))['v'] or 0
+    out = Remittance.objects.filter(branch=branch)
+    if exclude_remittance is not None:
+        out = out.exclude(pk=exclude_remittance)
+    return kept - (out.aggregate(v=Sum('amount'))['v'] or 0)

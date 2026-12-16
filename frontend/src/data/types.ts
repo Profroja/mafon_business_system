@@ -134,6 +134,8 @@ export interface Sale {
   paymentMethod: PaymentMethod
   reference: string
   status: 'completed' | 'draft' | 'cancelled'
+  /** photo/PDF of the payment proof taken at the point of sale */
+  attachmentUrl?: string | null
 }
 
 export interface StockReceipt {
@@ -219,10 +221,30 @@ export interface DailyClosing {
   bank: number
   lipaNamba: number
   cashOnHand: number
+  /** Where the day's cash went at closing: this part banked (with slip), the rest kept in the safe */
+  deposited: number
+  depositReference: string
+  depositSlipUrl: string | null
+  keptInSafe: number
   submittedBy: string
   submittedAt: string
   verifiedBy: string | null
   verifiedAt: string | null
+}
+
+/** Cash taken out of a branch safe: banked, or used for another purpose, with its receipt */
+export interface Remittance {
+  id: string
+  date: string
+  branchId: string
+  amount: number
+  channel: 'bank' | 'other' | 'mobile' | 'hand'
+  /** bank/account for deposits; what the money was used for otherwise */
+  recipient: string
+  reference: string
+  note: string
+  recordedBy: string
+  receiptUrl: string | null
 }
 
 export interface CompanySettings {

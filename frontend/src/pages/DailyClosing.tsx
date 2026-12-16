@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SnTd, SnTh } from '@/components/ui/DataTable'
-import { BadgeCheck, Send } from 'lucide-react'
+import { BadgeCheck, Landmark, Send, Split, Vault } from 'lucide-react'
 import { toast } from '@/lib/alert'
-import { Badge, Button, Card, CardHeader, PageHeader, type Tone } from '@/components/ui/primitives'
-import { ConfirmDialog, Modal } from '@/components/ui/overlays'
+import { Badge, Button, Card, CardHeader, Field, Input, PageHeader, type Tone } from '@/components/ui/primitives'
+import { Modal } from '@/components/ui/overlays'
+import { AttachmentLink, AttachmentPicker, type Attachment } from '@/components/AttachmentPicker'
 import { NoBranchesYet, PaymentLabel, expensePurpose, useLookups } from '@/components/domain'
 import { toastError } from '@/lib/errors'
 import { useData } from '@/store/data'
@@ -15,7 +16,7 @@ import { ExportMenu } from '@/components/ExportMenu'
 import { moneySummary } from '@/lib/moneyReports'
 import { sumMoney } from '@/lib/money'
 import type { ReportDoc } from '@/lib/report'
-import { fmtDate, fmtDateTime, isoDay, num, tzs } from '@/lib/utils'
+import { cn, fmtDate, fmtDateTime, isoDay, num, tzs } from '@/lib/utils'
 
 type State = 'open' | 'submitted' | 'verified'
 const stateTone: Record<State, Tone> = { open: 'orange', submitted: 'blue', verified: 'green' }
@@ -108,10 +109,12 @@ export default function DailyClosing({ embedded = false }: { embedded?: boolean 
                 t('cashflow.bank'),
                 t('cashflow.lipaNamba'),
                 t('closing.cashOnHand'),
+                t('closing.keptInSafe'),
+                t('closing.deposited'),
                 t('common.status'),
                 t('report.closedBy'),
               ],
-              align: ['l', ...(showBranch ? ['l' as const] : []), 'r', 'r', 'r', 'r', 'r', 'r', 'l', 'l'],
+              align: ['l', ...(showBranch ? ['l' as const] : []), 'r', 'r', 'r', 'r', 'r', 'r', 'r', 'r', 'l', 'l'],
               rows: rows.map((r) => {
                 const st: State = r.c?.status ?? 'open'
                 const by = r.c ? [L.user(r.c.submittedBy)?.name, r.c.verifiedBy && L.user(r.c.verifiedBy)?.name].filter(Boolean).join(' / ') : '—'
@@ -124,11 +127,26 @@ export default function DailyClosing({ embedded = false }: { embedded?: boolean 
                   r.m.bank,
                   r.m.lipaNamba,
                   r.m.cashOnHand < 0 ? { v: r.m.cashOnHand, tone: 'red' as const } : r.m.cashOnHand,
+                  r.c ? r.c.keptInSafe : '—',
+                  r.c ? (r.c.depositReference ? `${num(r.c.deposited)} · ${r.c.depositReference}` : r.c.deposited) : '—',
                   st === 'verified' ? { v: t(`closing.state.${st}`), tone: 'green' as const } : st === 'open' ? { v: t(`closing.state.${st}`), tone: 'orange' as const } : t(`closing.state.${st}`),
                   by,
                 ]
               }),
-              foot: [t('common.total'), ...(showBranch ? [''] : []), tot.total, tot.expenseTotal, tot.total - tot.expenseTotal, tot.bank, tot.lipaNamba, tot.cashOnHand, '', ''],
+              foot: [
+                t('common.total'),
+                ...(showBranch ? [''] : []),
+                tot.total,
+                tot.expenseTotal,
+                tot.total - tot.expenseTotal,
+                tot.bank,
+                tot.lipaNamba,
+                tot.cashOnHand,
+                rows.reduce((a, r) => a + (r.c?.keptInSafe ?? 0), 0),
+                rows.reduce((a, r) => a + (r.c?.deposited ?? 0), 0),
+                '',
+                '',
+              ],
               empty: t('closing.noDays'),
             },
           ],
@@ -200,7 +218,26 @@ export default function DailyClosing({ embedded = false }: { embedded?: boolean 
                     <td className="tabular hidden px-3 py-2.5 text-right text-red-600 md:table-cell">{r.m.expenseTotal ? `−${num(r.m.expenseTotal)}` : '—'}</td>
                     <td className="tabular hidden px-3 py-2.5 text-right text-slate-600 lg:table-cell">{num(r.m.bank)}</td>
                     <td className="tabular hidden px-3 py-2.5 text-right text-slate-600 lg:table-cell">{num(r.m.lipaNamba)}</td>
-                    <td className="tabular px-3 py-2.5 text-right font-semibold whitespace-nowrap text-slate-900">{num(r.m.cashOnHand)}</td>
+                    <td className="tabular px-3 py-2.5 text-right font-semibold whitespace-nowrap text-slate-900">
+                      {num(r.m.cashOnHand)}
+                      {r.c && (r.c.deposited > 0 || r.c.keptInSafe !== 0) && (
+                        <span className="block text-[11px] font-normal text-slate-500">
+                          {t('closing.keptInSafe')} {num(r.c.keptInSafe)}
+                          {r.c.deposited > 0 && (
+                            <>
+                              {' · '}
+                              {r.c.depositSlipUrl ? (
+                                <a href={r.c.depositSlipUrl} target="_blank" rel="noreferrer" className="text-navy-700 underline-offset-2 hover:underline" title={t('closing.viewSlip')}>
+                                  {t('cashflow.bank')} {num(r.c.deposited)}
+                                </a>
+                              ) : (
+                                `${t('cashflow.bank')} ${num(r.c.deposited)}`
+                              )}
+                            </>
+                          )}
+                        </span>
+                      )}
+                    </td>
                     <td className="px-3 py-2.5" title={who || undefined}>
                       <Badge tone={stateTone[st]}>{t(`closing.state.${st}`)}</Badge>
                     </td>
@@ -238,24 +275,180 @@ export default function DailyClosing({ embedded = false }: { embedded?: boolean 
       )}
 
       {pending?.action === 'submit' && (
-        <ConfirmDialog
-          open
+        <CloseDayModal
+          row={pending.row}
           onClose={() => setPending(null)}
-          title={t('closing.submitTitle')}
-          message={t('closing.submitText', {
-            branch: L.branch(pending.row.b)?.name,
-            day: fmtDate(`${pending.row.day}T12:00:00`),
-            total: tzs(pending.row.m.total),
-            cash: tzs(pending.row.m.cashOnHand),
-          })}
-          confirmLabel={t('closing.submit')}
-          onConfirm={async () => {
-            await submitClosing({ branchId: pending.row.b, day: pending.row.day, remarks: '' })
+          onSubmit={async (cash) => {
+            await submitClosing({ branchId: pending.row.b, day: pending.row.day, remarks: '', ...cash })
             toast.success(t('closing.submitted'))
           }}
         />
       )}
     </div>
+  )
+}
+
+type CashChoice = 'safe' | 'bank' | 'split'
+
+/** Close the day: the totals, and where the day's cash went — into the safe, to the bank (slip required) or both. */
+function CloseDayModal({
+  row,
+  onClose,
+  onSubmit,
+}: {
+  row: Row
+  onClose: () => void
+  onSubmit: (cash: { deposited: number; depositReference: string; depositSlipFile: string | null }) => Promise<void>
+}) {
+  const { t } = useTranslation()
+  const L = useLookups()
+  const cash = Math.max(row.m.cashOnHand, 0)
+  const [choice, setChoice] = useState<CashChoice>('safe')
+  const [amount, setAmount] = useState('')
+  const [reference, setReference] = useState('')
+  const [slip, setSlip] = useState<Attachment | null>(null)
+  const [errors, setErrors] = useState<{ amount?: string; slip?: string }>({})
+  const [busy, setBusy] = useState(false)
+  const deposited = choice === 'safe' ? 0 : choice === 'bank' ? cash : Number(amount) || 0
+  const kept = row.m.cashOnHand - deposited
+
+  const submit = async () => {
+    const e: typeof errors = {}
+    if (choice === 'split' && (!(deposited > 0) || deposited > cash)) e.amount = deposited > cash ? t('closing.depositTooMuch') : t('validation.positive')
+    if (deposited > 0 && !slip) e.slip = t('closing.slipRequired')
+    setErrors(e)
+    if (Object.keys(e).length) return
+    setBusy(true)
+    try {
+      await onSubmit({ deposited, depositReference: deposited ? reference.trim() : '', depositSlipFile: deposited ? (slip?.url ?? null) : null })
+      onClose()
+    } catch (err) {
+      toastError(err)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const figures = [
+    { label: t('closing.totalSales'), v: row.m.total },
+    { label: t('nav.expenses'), v: -row.m.expenseTotal },
+    { label: t('cashflow.bank'), v: -row.m.bank },
+    { label: t('cashflow.lipaNamba'), v: -row.m.lipaNamba },
+  ]
+  const choices: { key: CashChoice; label: string; icon: typeof Vault }[] = [
+    { key: 'safe', label: t('closing.toSafe'), icon: Vault },
+    { key: 'bank', label: t('closing.toBank'), icon: Landmark },
+    { key: 'split', label: t('closing.split'), icon: Split },
+  ]
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={t('closing.submitTitle')}
+      subtitle={`${L.branch(row.b)?.name} · ${fmtDate(`${row.day}T12:00:00`, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}`}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose} disabled={busy}>
+            {t('common.cancel')}
+          </Button>
+          <Button icon={Send} loading={busy} onClick={submit}>
+            {t('closing.submit')}
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-5">
+        <dl className="space-y-1.5 rounded-xl border border-line bg-slate-50/60 p-4 text-sm">
+          {figures.map((f) => (
+            <div key={f.label} className="flex justify-between gap-4">
+              <dt className="text-slate-600">{f.label}</dt>
+              <dd className={cn('tabular font-medium', f.v < 0 ? 'text-red-600' : 'text-slate-900')}>{f.v < 0 ? `−${num(-f.v)}` : f.v ? num(f.v) : '—'}</dd>
+            </div>
+          ))}
+          <div className="mt-2 flex justify-between gap-4 border-t border-line pt-2.5 text-base font-semibold">
+            <dt className="text-slate-900">= {t('closing.cashOnHand')}</dt>
+            <dd className="tabular text-emerald-700">{tzs(row.m.cashOnHand)}</dd>
+          </div>
+        </dl>
+
+        {cash > 0 ? (
+          <div className="space-y-4">
+            <p className="text-sm font-semibold text-slate-900">{t('closing.whereCash', { amount: tzs(cash) })}</p>
+            <div className="grid grid-cols-3 gap-2">
+              {choices.map((c) => (
+                <button
+                  key={c.key}
+                  type="button"
+                  onClick={() => setChoice(c.key)}
+                  className={cn(
+                    'flex cursor-pointer flex-col items-center gap-1.5 rounded-xl border px-2 py-3 text-[12.5px] font-medium transition',
+                    choice === c.key ? 'border-navy-700 bg-navy-50 text-navy-900 ring-1 ring-navy-700' : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300',
+                  )}
+                >
+                  <c.icon className="size-5" />
+                  {c.label}
+                </button>
+              ))}
+            </div>
+
+            {choice !== 'safe' && (
+              <div className="grid gap-4 sm:grid-cols-2">
+                {choice === 'split' ? (
+                  <Field label={t('closing.depositAmount')} required error={errors.amount}>
+                    <Input
+                      type="number"
+                      min={0}
+                      max={cash}
+                      value={amount}
+                      onChange={(e) => {
+                        setAmount(e.target.value)
+                        setErrors((x) => ({ ...x, amount: undefined }))
+                      }}
+                      suffix="TZS"
+                      invalid={!!errors.amount}
+                      className="tabular"
+                    />
+                  </Field>
+                ) : (
+                  <Field label={t('closing.depositAmount')}>
+                    <Input value={num(cash)} readOnly suffix="TZS" className="tabular" />
+                  </Field>
+                )}
+                <Field label={t('closing.depositRef')}>
+                  <Input value={reference} onChange={(e) => setReference(e.target.value.toUpperCase())} placeholder={t('closing.depositRefPh')} />
+                </Field>
+                <Field label={t('closing.depositSlip')} required error={errors.slip} className="sm:col-span-2">
+                  <AttachmentPicker
+                    value={slip}
+                    onChange={(a) => {
+                      setSlip(a)
+                      setErrors((x) => ({ ...x, slip: undefined }))
+                    }}
+                    invalid={!!errors.slip}
+                  />
+                </Field>
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-2 text-sm">
+              <div className="rounded-lg bg-amber-50 px-3 py-2">
+                <p className="text-xs text-amber-800">{t('closing.keptInSafe')}</p>
+                <p className="tabular font-semibold text-amber-900">{tzs(kept)}</p>
+              </div>
+              <div className="rounded-lg bg-sky-50 px-3 py-2">
+                <p className="text-xs text-sky-800">{t('closing.deposited')}</p>
+                <p className="tabular font-semibold text-sky-900">{tzs(deposited)}</p>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <p className="text-sm text-slate-500">{t('closing.noCash')}</p>
+        )}
+
+        <p className="text-xs text-slate-500">{t('closing.closeNote')}</p>
+      </div>
+    </Modal>
   )
 }
 
@@ -442,6 +635,24 @@ function ReviewModal({ row, onClose, onConfirm }: { row: Row; onClose: () => voi
             ))}
           </dl>
           {c.remarks && <p className="mt-3 border-t border-line pt-3 text-sm text-slate-600">{c.remarks}</p>}
+        </section>
+
+        <section className="rounded-xl border border-line p-4">
+          <h3 className="mb-3 text-sm font-semibold text-slate-900">{t('closing.cashWhere')}</h3>
+          <dl className="space-y-1.5 text-sm">
+            <div className="flex justify-between gap-4">
+              <dt className="text-slate-600">{t('closing.keptInSafe')}</dt>
+              <dd className="tabular font-medium text-slate-900">{num(c.keptInSafe)}</dd>
+            </div>
+            <div className="flex justify-between gap-4">
+              <dt className="text-slate-600">
+                {t('closing.deposited')}
+                {c.depositReference && <span className="text-slate-400"> · {c.depositReference}</span>}
+              </dt>
+              <dd className="tabular font-medium text-slate-900">{num(c.deposited)}</dd>
+            </div>
+          </dl>
+          {c.depositSlipUrl && <AttachmentLink url={c.depositSlipUrl} label={t('closing.viewSlip')} className="mt-3" />}
         </section>
       </div>
     </Modal>

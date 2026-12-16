@@ -68,6 +68,10 @@ class DailyClosing(BaseModel):
     bank = models.BigIntegerField(default=0)
     lipa_namba = models.BigIntegerField(default=0)
     cash_on_hand = models.BigIntegerField(default=0)
+    # Where the day's cash went when the day was closed: this part to the bank (with the slip), the rest into the safe
+    deposited = models.BigIntegerField(default=0)
+    deposit_reference = models.CharField(max_length=60, blank=True)
+    deposit_slip = models.FileField(upload_to='deposit-slips/', blank=True, null=True)
     submitted_by = models.ForeignKey(User, on_delete=models.PROTECT, related_name='+')
     submitted_at = models.DateTimeField(auto_now_add=True)
     verified_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.PROTECT, related_name='+')
@@ -77,14 +81,19 @@ class DailyClosing(BaseModel):
         ordering = ['-day']
         constraints = [models.UniqueConstraint(fields=['branch', 'day'], name='uniq_closing_branch_day')]
 
+    @property
+    def kept_in_safe(self) -> int:
+        return self.cash_on_hand - self.deposited
+
 
 class Remittance(BaseModel):
-    """Money sent from a branch: to the bank, by mobile money, or by hand — and to whom."""
+    """Cash taken out of a branch's safe on any day: deposited in the bank, or used for another purpose, with its receipt."""
 
     class Channel(models.TextChoices):
-        BANK = 'bank'
-        MOBILE = 'mobile'
-        HAND = 'hand'
+        BANK = 'bank'  # deposited in the company's bank account
+        OTHER = 'other'  # used for another purpose (recipient holds what for)
+        MOBILE = 'mobile'  # older records only
+        HAND = 'hand'  # older records only
 
     date = models.DateTimeField()
     branch = models.ForeignKey('org.Branch', on_delete=models.PROTECT, related_name='remittances')
@@ -94,6 +103,7 @@ class Remittance(BaseModel):
     reference = models.CharField(max_length=60, blank=True)
     note = models.TextField(blank=True)
     recorded_by = models.ForeignKey(User, on_delete=models.PROTECT, related_name='+')
+    receipt = models.FileField(upload_to='cash-out/', blank=True, null=True)
 
     class Meta:
         ordering = ['-date']
