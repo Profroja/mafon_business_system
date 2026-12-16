@@ -59,7 +59,7 @@ const sw = {
     showing: 'Inaonyesha {{from}}–{{to}} kati ya {{total}}',
   },
   nav: {
-    dashboard: 'Muhtasari',
+    dashboard: 'Nyumbani',
     pos: 'Mauzo',
     dailySales: 'Mauzo ya Kila Siku',
     closing: 'Funga Hesabu',
@@ -132,7 +132,7 @@ const sw = {
   access: {
     deniedTitle: 'Huna ruhusa ya kufungua ukurasa huu',
     deniedText: 'Ukurasa huu haupatikani kwa nafasi yako. Wasiliana na Meneja Mkuu ikiwa unahitaji ruhusa.',
-    backHome: 'Rudi Muhtasari',
+    backHome: 'Rudi Nyumbani',
   },
   search: {
     placeholder: 'Tafuta bidhaa, mteja au risiti…',
