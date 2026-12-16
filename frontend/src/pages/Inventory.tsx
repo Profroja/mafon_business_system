@@ -14,6 +14,7 @@ import { abilities, canWrite, useCurrentUser, useScopeBranch } from '@/store/ses
 import { loc } from '@/i18n'
 import { stockFigures, type Product } from '@/data/types'
 import { AddQuantityModal } from '@/components/AddQuantityModal'
+import { ProductFormModal } from '@/components/ProductFormModal'
 import { cn, fmtDate, isoDay, num, tzs, tzsCompact } from '@/lib/utils'
 import { ExportMenu } from '@/components/ExportMenu'
 import type { ReportDoc } from '@/lib/report'
@@ -49,6 +50,7 @@ export default function Inventory() {
   const [selected, setSelected] = useState<Product | null>(null)
   const [counting, setCounting] = useState(false)
   const [adding, setAdding] = useState<Row | null>(null)
+  const [editing, setEditing] = useState<Product | 'new' | null>(null)
 
   const showCost = abilities.seeCosts(user.role)
   const effectiveBranch = scope ?? (branch === 'all' ? null : branch)
@@ -236,7 +238,7 @@ export default function Inventory() {
               </Button>
             )}
             {canManage && (
-              <Button icon={Plus} onClick={() => navigate('/inventory/new')}>
+              <Button icon={Plus} onClick={() => setEditing('new')}>
                 {t('inventory.addProduct')}
               </Button>
             )}
@@ -297,15 +299,24 @@ export default function Inventory() {
       </Card>
 
       {adding && <AddQuantityModal product={adding.p} branchId={adding.branchId} onClose={() => setAdding(null)} />}
-      <ProductDrawer product={selected} onClose={() => setSelected(null)} canEdit={canManage} showCost={showCost} />
+      <ProductDrawer
+        product={selected}
+        onClose={() => setSelected(null)}
+        onEdit={(p) => {
+          setSelected(null)
+          setEditing(p)
+        }}
+        canEdit={canManage}
+        showCost={showCost}
+      />
+      {editing && <ProductFormModal product={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} />}
       <StockCountModal open={counting} onClose={() => setCounting(false)} defaultBranch={scope ?? (branch === 'all' ? (branches[0]?.id ?? '') : branch)} lockBranch={!!scope} />
     </div>
   )
 }
 
-function ProductDrawer({ product, onClose, canEdit, showCost }: { product: Product | null; onClose: () => void; canEdit: boolean; showCost: boolean }) {
+function ProductDrawer({ product, onClose, onEdit, canEdit, showCost }: { product: Product | null; onClose: () => void; onEdit: (p: Product) => void; canEdit: boolean; showCost: boolean }) {
   const { t } = useTranslation()
-  const navigate = useNavigate()
   const L = useLookups()
   const stock = useData((s) => s.stock)
   const branches = useData((s) => s.branches)
@@ -325,7 +336,7 @@ function ProductDrawer({ product, onClose, canEdit, showCost }: { product: Produ
       subtitle={product.sku}
       footer={
         canEdit && (
-          <Button icon={Pencil} onClick={() => navigate(`/inventory/${product.id}/edit`)}>
+          <Button icon={Pencil} onClick={() => onEdit(product)}>
             {t('common.edit')}
           </Button>
         )
@@ -345,7 +356,6 @@ function ProductDrawer({ product, onClose, canEdit, showCost }: { product: Produ
           </div>
         </div>
       </div>
-      <p className="mt-4 text-sm leading-relaxed text-slate-600">{product.description}</p>
 
       <dl className="mt-5 grid grid-cols-2 gap-3">
         {showCost && <Stat label={t('inventory.buyPrice')} value={tzs(product.buyPrice)} />}

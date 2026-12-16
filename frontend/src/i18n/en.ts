@@ -368,8 +368,6 @@ const en: Dict = {
     upload: 'Upload image',
     change: 'Change',
     remove: 'Remove',
-    description: 'Product Description',
-    descriptionPh: 'Describe the type, size, thickness or use of the product…',
     namePh: 'e.g. Rebar 12mm (Y12) – 12 Metres',
     skuPh: 'e.g. NON-003',
     skuLabel: 'SKU / Product Code',

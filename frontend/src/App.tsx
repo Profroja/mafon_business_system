@@ -8,7 +8,6 @@ import type { NavKey } from './store/session'
 const DailySales = lazy(() => import('./pages/DailySales'))
 const Dashboard = lazy(() => import('./pages/Dashboard'))
 const Inventory = lazy(() => import('./pages/Inventory'))
-const ProductForm = lazy(() => import('./pages/ProductForm'))
 const Pos = lazy(() => import('./pages/Pos'))
 const SalesHistory = lazy(() => import('./pages/SalesHistory'))
 const Transfers = lazy(() => import('./pages/Transfers'))
@@ -43,8 +42,6 @@ const router = createBrowserRouter([
       { path: 'pos', element: page('pos', <Pos />) },
       { path: 'sales', element: page('sales', <SalesHistory />) },
       { path: 'inventory', element: page('inventory', <Inventory />) },
-      { path: 'inventory/new', element: page('inventory', <ProductForm />) },
-      { path: 'inventory/:id/edit', element: page('inventory', <ProductForm />) },
       { path: 'transfers', element: page('transfers', <Transfers />) },
       { path: 'daily-sales', element: page('dailySales', <DailySales />) },
       { path: 'daily-closing', element: page('closing', <DailyClosing />) },

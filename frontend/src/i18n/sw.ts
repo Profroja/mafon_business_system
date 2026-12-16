@@ -366,8 +366,6 @@ const sw = {
     upload: 'Pakia picha',
     change: 'Badilisha',
     remove: 'Ondoa',
-    description: 'Maelezo ya Bidhaa',
-    descriptionPh: 'Eleza aina, ukubwa, unene au matumizi ya bidhaa…',
     namePh: 'mfano: Nondo 12mm (Y12) – Mita 12',
     skuPh: 'mfano: NON-003',
     skuLabel: 'SKU / Namba ya Bidhaa',
