@@ -31,7 +31,7 @@ class Product(BaseModel):
     image = models.FileField(upload_to='products/', blank=True, null=True)
 
     class Meta:
-        ordering = ['sku']
+        ordering = ['name']
 
     def __str__(self):
         return f'{self.sku} {self.name}'

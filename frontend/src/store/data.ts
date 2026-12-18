@@ -6,6 +6,7 @@ import type {
   CompanySettings,
   Customer,
   DailyClosing,
+  EditLog,
   Remittance,
   Expense,
   PaymentMethod,
@@ -52,6 +53,7 @@ const collections = {
   counts: '/stock-counts',
   closings: '/closings',
   remittances: '/remittances',
+  editLogs: '/edit-logs',
 } as const
 type CollectionKey = keyof typeof collections
 
@@ -84,6 +86,7 @@ interface DataState {
   counts: StockCount[]
   closings: DailyClosing[]
   remittances: Remittance[]
+  editLogs: EditLog[]
   settings: CompanySettings
 
   /** Load everything this user may see. Endpoints the user has no access to load as empty lists. */
@@ -95,6 +98,10 @@ interface DataState {
   updateProduct: (id: string, patch: Partial<Product>) => Promise<Product>
   addSale: (s: NewSale) => Promise<Sale>
   setSaleStatus: (id: string, status: 'completed' | 'cancelled') => Promise<void>
+  /** General Manager / Supervisor: change a recorded sale, with a reason */
+  editSale: (id: string, e: { items: { productId: string; qty: number; price: number }[]; discount: number; paymentMethod: PaymentMethod; reference: string; customerId: string | null; reason: string }) => Promise<Sale>
+  deleteSale: (id: string, reason: string) => Promise<void>
+  editExpense: (id: string, e: { date: string; purpose: string; amount: number; payee: string; note: string; paidFrom?: 'takings' | 'safe'; receiptFile?: string | null; reason: string }) => Promise<Expense>
   addReceipt: (r: Omit<StockReceipt, 'id' | 'code' | 'receivedBy'>) => Promise<StockReceipt>
   addTransfer: (t: Pick<Transfer, 'fromBranchId' | 'toBranchId' | 'items' | 'note'>) => Promise<Transfer>
   setTransferStatus: (id: string, status: TransferStatus) => Promise<void>
@@ -115,8 +122,8 @@ interface DataState {
   addStock: (a: { productId: string; branchId: string; qty: number; note?: string }) => Promise<void>
   addCategory: (c: Omit<Category, 'id'>) => Promise<void>
   removeCategory: (id: string) => Promise<void>
-  removeExpense: (id: string) => Promise<void>
-  addUnit: (u: Omit<Unit, 'id'>) => Promise<void>
+  removeExpense: (id: string, reason: string) => Promise<void>
+  addUnit: (u: Omit<Unit, 'id'>) => Promise<Unit>
   removeUnit: (id: string) => Promise<void>
   updateSettings: (patch: Partial<CompanySettings>) => Promise<void>
 }
@@ -138,6 +145,7 @@ const empty = {
   counts: [],
   closings: [],
   remittances: [],
+  editLogs: [],
   settings: emptySettings,
 }
 
@@ -189,6 +197,23 @@ export const useData = create<DataState>((set, getState) => ({
     const sale = await post<Sale>(`/sales/${id}/status`, { status })
     set((s) => ({ sales: upsert(s.sales, sale) }))
     await getState().refresh('stock')
+  },
+  editSale: async (id, e) => {
+    const sale = await post<Sale>(`/sales/${id}/edit`, e)
+    set((s) => ({ sales: upsert(s.sales, sale) }))
+    await getState().refresh('stock', 'closings', 'editLogs')
+    return sale
+  },
+  deleteSale: async (id, reason) => {
+    const sale = await post<Sale>(`/sales/${id}/delete`, { reason })
+    set((s) => ({ sales: upsert(s.sales, sale) }))
+    await getState().refresh('stock', 'closings', 'editLogs')
+  },
+  editExpense: async (id, e) => {
+    const full = await post<Expense>(`/expenses/${id}/edit`, e)
+    set((s) => ({ expenses: upsert(s.expenses, full) }))
+    await getState().refresh('closings', 'editLogs')
+    return full
   },
 
   addReceipt: async (r) => {
@@ -284,9 +309,10 @@ export const useData = create<DataState>((set, getState) => ({
     const full = await post<Category>('/categories', c)
     set((s) => ({ categories: upsert(s.categories, full) }))
   },
-  removeExpense: async (id) => {
-    await del(`/expenses/${id}`)
+  removeExpense: async (id, reason) => {
+    await post(`/expenses/${id}/delete`, { reason })
     set((s) => ({ expenses: s.expenses.filter((e) => e.id !== id) }))
+    await getState().refresh('closings', 'editLogs')
   },
 
   removeCategory: async (id) => {
@@ -296,6 +322,7 @@ export const useData = create<DataState>((set, getState) => ({
   addUnit: async (u) => {
     const full = await post<Unit>('/units', u)
     set((s) => ({ units: upsert(s.units, full) }))
+    return full
   },
   removeUnit: async (id) => {
     await del(`/units/${id}`)

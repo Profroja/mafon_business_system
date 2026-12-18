@@ -57,6 +57,15 @@ class UnitSerializer(LocalizedNameMixin, serializers.ModelSerializer):
         model = Unit
         fields = ['id', 'name']
 
+    def validate_name(self, value):
+        value = super().validate_name(value)
+        same = Unit.objects.filter(name_sw__iexact=value['sw']) | Unit.objects.filter(name_en__iexact=value['en'])
+        if self.instance is not None:
+            same = same.exclude(pk=self.instance.pk)
+        if same.exists():
+            raise serializers.ValidationError('This unit already exists.', code='unique')
+        return value
+
 
 class CompanySettingsSerializer(serializers.ModelSerializer):
     class Meta:

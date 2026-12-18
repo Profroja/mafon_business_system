@@ -52,15 +52,29 @@ export default function BranchDetail() {
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-2xl font-semibold tracking-tight text-slate-900">{branch.name}</h1>
             <Badge tone={branch.status === 'active' ? 'green' : 'neutral'}>{t(`branches.${branch.status}`)}</Badge>
-            {branch.type === 'main' && <Badge tone="navy" dot={false}>{t('branches.mainStore')}</Badge>}
+            {branch.type === 'main' && (
+              <Badge tone="navy" dot={false}>
+                {t('branches.mainStore')}
+              </Badge>
+            )}
           </div>
           <p className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-slate-500">
-            <span className="flex items-center gap-1"><MapPin className="size-4" />{branch.location}, {branch.region}</span>
-            <span className="flex items-center gap-1"><Phone className="size-4" />{branch.phone}</span>
-            <span>{t('branches.opened')}: {fmtDate(branch.openedAt)}</span>
+            <span className="flex items-center gap-1">
+              <MapPin className="size-4" />
+              {branch.location}, {branch.region}
+            </span>
+            <span className="flex items-center gap-1">
+              <Phone className="size-4" />
+              {branch.phone}
+            </span>
+            <span>
+              {t('branches.opened')}: {fmtDate(branch.openedAt)}
+            </span>
           </p>
         </div>
-        <p className="text-sm text-slate-500">{t('branches.dashboard')} · {t('period.month')}</p>
+        <p className="text-sm text-slate-500">
+          {t('branches.dashboard')} · {t('period.month')}
+        </p>
       </div>
 
       <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 xl:grid-cols-5">
@@ -73,14 +87,14 @@ export default function BranchDetail() {
 
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2">
-          <CardHeader title={t('dashboard.trendTitle')} subtitle={t('period.month')} action={<p className="text-lg font-semibold text-slate-900">{tzs(s.month)}</p>} />
-          <div className="px-3 pb-4">
+          <CardHeader tone="blue" title={t('dashboard.trendTitle')} subtitle={t('period.month')} action={<p className="text-lg font-bold">{tzs(s.month)}</p>} />
+          <div className="px-3 pb-4 pt-4">
             <TrendChart data={trend} label={t('dashboard.sales')} height={360} />
           </div>
         </Card>
         <Card>
-          <CardHeader title={t('dashboard.topProducts')} subtitle={t('period.month')} />
-          <div className="px-5 pb-5">
+          <CardHeader tone="violet" title={t('dashboard.topProducts')} subtitle={t('period.month')} />
+          <div className="px-5 pb-5 pt-4">
             <BarList items={top.map((x) => ({ key: x.productId, label: L.product(x.productId)?.name, value: x.revenue, sub: t('dashboard.unitsSold', { n: num(x.qty) }) }))} format={tzsCompact} />
           </div>
         </Card>
@@ -88,8 +102,8 @@ export default function BranchDetail() {
 
       <div className="grid gap-4 lg:grid-cols-3">
         <Card>
-          <CardHeader title={t('branches.staff')} subtitle={`${staff.length}`} />
-          <ul className="divide-y divide-slate-100 px-2 pb-2">
+          <CardHeader tone="teal" title={t('branches.staff')} subtitle={`${staff.length}`} />
+          <ul className="divide-y divide-slate-100 px-2 pb-2 pt-4">
             {staff.map((u) => (
               <li key={u.id} className="flex items-center gap-3 px-3 py-2.5">
                 <Avatar name={u.name} size="sm" />
@@ -103,8 +117,16 @@ export default function BranchDetail() {
           </ul>
         </Card>
         <Card>
-          <CardHeader title={t('dashboard.lowStockAlerts')} action={<Link to={`/inventory?status=low&branch=${branch.id}`} className="text-[13px] font-medium text-navy-700 hover:underline">{t('common.viewAll')}</Link>} />
-          <ul className="divide-y divide-slate-100 px-2 pb-2">
+          <CardHeader
+            tone="rose"
+            title={t('dashboard.lowStockAlerts')}
+            action={
+              <Link to={`/inventory?status=low&branch=${branch.id}`} className="text-[13px] font-medium text-white underline-offset-2 hover:underline">
+                {t('common.viewAll')}
+              </Link>
+            }
+          />
+          <ul className="divide-y divide-slate-100 px-2 pb-2 pt-4">
             {low.map((l) => (
               <li key={l.productId} className="flex items-center gap-3 px-3 py-2.5">
                 <ProductThumb product={l.p} size="sm" />
@@ -116,13 +138,15 @@ export default function BranchDetail() {
           </ul>
         </Card>
         <Card>
-          <CardHeader title={t('dashboard.recentSales')} />
-          <ul className="divide-y divide-slate-100 px-2 pb-2">
+          <CardHeader tone="navy" title={t('dashboard.recentSales')} />
+          <ul className="divide-y divide-slate-100 px-2 pb-2 pt-4">
             {sales.slice(0, 7).map((x) => (
               <li key={x.id} className="flex items-center justify-between gap-3 px-3 py-2.5">
                 <div className="min-w-0">
                   <p className="text-[13px] font-medium text-slate-800">{x.receiptNo}</p>
-                  <p className="truncate text-xs text-slate-500">{L.customer(x.customerId)?.name ?? t('sales.walkIn')} · {timeAgo(x.date)}</p>
+                  <p className="truncate text-xs text-slate-500">
+                    {L.customer(x.customerId)?.name ?? t('sales.walkIn')} · {timeAgo(x.date)}
+                  </p>
                 </div>
                 <span className="tabular text-[13px] font-semibold whitespace-nowrap text-slate-900">{tzs(x.total)}</span>
               </li>

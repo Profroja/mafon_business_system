@@ -2,10 +2,11 @@ import { useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { ArrowLeftRight, Boxes, ClipboardCheck, Package, PackageCheck, PackageX, Pencil, Plus, TriangleAlert } from 'lucide-react'
+import { Boxes as HdrBoxes } from 'lucide-react'
 import { toast } from '@/lib/alert'
-import { Button, Card, PageHeader, Badge } from '@/components/ui/primitives'
+import { AmountInput, Button, Card, PageHeader, Badge, CardHeader } from '@/components/ui/primitives'
 import { KpiCard } from '@/components/ui/KpiCard'
-import { DataTable, type Column } from '@/components/ui/DataTable'
+import { DataTable, TwoLine, type Column } from '@/components/ui/DataTable'
 import { FilterSelect, SearchBox, Toolbar } from '@/components/ui/Toolbar'
 import { ConfirmDialog, Drawer, Modal } from '@/components/ui/overlays'
 import { ProductThumb, StockBadge, stockState, useLookups, type StockState } from '@/components/domain'
@@ -36,6 +37,8 @@ export default function Inventory() {
   const navigate = useNavigate()
   const user = useCurrentUser()!
   const scope = useScopeBranch()
+  // the storekeeper stocks every branch from the main store, so they see where each product is in all branches
+  const viewScope = user.role === 'storekeeper' ? null : scope
   const L = useLookups()
   const [params] = useSearchParams()
   const products = useData((s) => s.products)
@@ -53,7 +56,7 @@ export default function Inventory() {
   const [editing, setEditing] = useState<Product | 'new' | null>(null)
 
   const showCost = abilities.seeCosts(user.role)
-  const effectiveBranch = scope ?? (branch === 'all' ? null : branch)
+  const effectiveBranch = viewScope ?? (branch === 'all' ? null : branch)
 
   const rows: Row[] = useMemo(() => {
     const out: Row[] = []
@@ -88,26 +91,38 @@ export default function Inventory() {
       render: (r) => (
         <div>
           <p className="font-medium text-slate-900">{r.p.name}</p>
-          <p className="text-[11.5px] text-slate-400">
-            <span className="font-mono">{r.p.sku}</span> · {loc(L.unit(r.p.unitId)?.name)}
-          </p>
+          <p className="text-[11.5px] text-slate-400">{loc(L.unit(r.p.unitId)?.name)}</p>
         </div>
       ),
       sortValue: (r) => r.p.name,
+      className: 'min-w-32 whitespace-normal',
     },
-    { key: 'cat', header: t('inventory.category'), render: (r) => loc(L.category(r.p.categoryId)?.name), sortValue: (r) => loc(L.category(r.p.categoryId)?.name), hideBelow: 'wide' },
+    { key: 'cat', header: t('inventory.category'), render: (r) => loc(L.category(r.p.categoryId)?.name), sortValue: (r) => loc(L.category(r.p.categoryId)?.name), hideBelow: 'xwide' },
     ...(showCost
-      ? [{ key: 'buy', header: t('inventory.buyPrice'), render: (r: Row) => tzs(r.p.buyPrice), sortValue: (r: Row) => r.p.buyPrice, align: 'right' as const, hideBelow: '2xl' as const }]
+      ? [{ key: 'buy', header: t('inventory.buyPrice'), render: (r: Row) => tzs(r.p.buyPrice), sortValue: (r: Row) => r.p.buyPrice, align: 'right' as const, hideBelow: 'xwide' as const }]
       : []),
-    { key: 'sell', header: t('inventory.sellPrice'), render: (r) => <span className="font-medium text-slate-900">{tzs(r.p.sellPrice)}</span>, sortValue: (r) => r.p.sellPrice, align: 'right' },
-    { key: 'initial', header: t('stock.initial'), render: (r) => <span className="tabular text-slate-700">{num(r.initial)}</span>, sortValue: (r) => r.initial, align: 'right', hideBelow: 'sm' },
+    {
+      key: 'sell',
+      header: <TwoLine text={t('inventory.sellPrice')} />,
+      render: (r) => <span className="font-medium text-slate-900">{tzs(r.p.sellPrice)}</span>,
+      sortValue: (r) => r.p.sellPrice,
+      align: 'right',
+    },
+    {
+      key: 'initial',
+      header: <TwoLine text={t('stock.initial')} />,
+      render: (r) => <span className="tabular text-slate-700">{num(r.initial)}</span>,
+      sortValue: (r) => r.initial,
+      align: 'right',
+      hideBelow: 'sm',
+    },
     {
       key: 'transferred',
-      header: t('stock.transferred'),
+      header: <TwoLine text={t('stock.transferred')} />,
       render: (r) => <span className="tabular text-slate-700">{r.transferred ? num(r.transferred) : '—'}</span>,
       sortValue: (r) => r.transferred,
       align: 'right',
-      hideBelow: 'sm',
+      hideBelow: 'md',
     },
     { key: 'sold', header: t('stock.sold'), render: (r) => <span className="tabular text-slate-700">{num(r.sold)}</span>, sortValue: (r) => r.sold, align: 'right', hideBelow: 'sm' },
     {
@@ -121,15 +136,44 @@ export default function Inventory() {
       sortValue: (r) => r.qty,
       align: 'right',
     },
-    ...(!scope && branch === 'all'
-      ? [{ key: 'branch', header: t('common.branch'), render: (r: Row) => L.branch(r.branchId)?.name, sortValue: (r: Row) => L.branch(r.branchId)?.name ?? '', hideBelow: 'md' as const }]
+    ...(showCost
+      ? [
+          {
+            key: 'totalBuy',
+            header: <TwoLine text={t('inventory.totalBuying')} />,
+            render: (r: Row) => <span className="tabular text-slate-700">{num(r.qty * r.p.buyPrice)}</span>,
+            sortValue: (r: Row) => r.qty * r.p.buyPrice,
+            align: 'right' as const,
+            hideBelow: 'md' as const,
+          },
+        ]
       : []),
-    { key: 'status', header: t('common.status'), render: (r) => <StockBadge state={r.state} />, sortValue: (r) => ({ out: 0, low: 1, in: 2 })[r.state] },
+    {
+      key: 'totalSell',
+      header: <TwoLine text={t('inventory.totalSelling')} />,
+      render: (r) => <span className="tabular font-medium text-slate-900">{num(r.qty * r.p.sellPrice)}</span>,
+      sortValue: (r) => r.qty * r.p.sellPrice,
+      align: 'right',
+      hideBelow: 'md',
+    },
+    ...(!viewScope && branch === 'all'
+      ? [
+          {
+            key: 'branch',
+            header: t('common.branch'),
+            className: 'min-w-24 whitespace-normal',
+            render: (r: Row) => L.branch(r.branchId)?.name,
+            sortValue: (r: Row) => L.branch(r.branchId)?.name ?? '',
+            hideBelow: 'md' as const,
+          },
+        ]
+      : []),
+    { key: 'status', header: t('common.status'), render: (r) => <StockBadge state={r.state} />, sortValue: (r) => ({ out: 0, low: 1, in: 2 })[r.state], hideBelow: '2xl' },
     ...(canManage
       ? [
           {
             key: 'actions',
-            header: t('common.actions'),
+            header: <span className="sr-only">{t('common.actions')}</span>, // the button explains itself; saves width
             align: 'right' as const,
             render: (r: Row) =>
               (!scope || r.branchId === scope) && (
@@ -176,7 +220,6 @@ export default function Inventory() {
           tables: [
             {
               headers: [
-                'SKU',
                 t('inventory.name'),
                 t('inventory.category'),
                 ...(showB ? [t('common.branch')] : []),
@@ -186,10 +229,11 @@ export default function Inventory() {
                 t('stock.transferred'),
                 t('stock.sold'),
                 t('stock.remaining'),
+                ...(showCost ? [t('inventory.totalBuying')] : []),
+                t('inventory.totalSelling'),
               ],
-              align: ['l', 'l', 'l', ...(showB ? ['l' as const] : []), ...(showCost ? ['r' as const] : []), 'r', 'r', 'r', 'r', 'r'],
+              align: ['l', 'l', ...(showB ? ['l' as const] : []), ...(showCost ? ['r' as const] : []), 'r', 'r', 'r', 'r', 'r', ...(showCost ? ['r' as const] : []), 'r'],
               rows: filtered.map((r) => [
-                r.p.sku,
                 r.p.name,
                 loc(L.category(r.p.categoryId)?.name),
                 ...(showB ? [L.branch(r.branchId)?.name ?? ''] : []),
@@ -199,10 +243,11 @@ export default function Inventory() {
                 r.transferred,
                 r.sold,
                 r.state === 'out' ? { v: r.qty, tone: 'red' as const } : r.state === 'low' ? { v: r.qty, tone: 'orange' as const } : r.qty,
+                ...(showCost ? [r.qty * r.p.buyPrice] : []),
+                r.qty * r.p.sellPrice,
               ]),
               foot: [
                 t('common.total'),
-                '',
                 '',
                 ...(showB ? [''] : []),
                 ...(showCost ? [''] : []),
@@ -211,6 +256,8 @@ export default function Inventory() {
                 filtered.reduce((a, r) => a + r.transferred, 0),
                 filtered.reduce((a, r) => a + r.sold, 0),
                 filtered.reduce((a, r) => a + r.qty, 0),
+                ...(showCost ? [filtered.reduce((a, r) => a + r.qty * r.p.buyPrice, 0)] : []),
+                filtered.reduce((a, r) => a + r.qty * r.p.sellPrice, 0),
               ],
               empty: t('common.noResults'),
             },
@@ -255,6 +302,7 @@ export default function Inventory() {
       </div>
 
       <Card>
+        <CardHeader tone="teal" icon={HdrBoxes} title={t('dashboard.storeStock')} subtitle={t('reports.rowCount', { count: filtered.length })} />
         <Toolbar right={<ExportMenu size="sm" build={buildDoc} />}>
           <SearchBox value={q} onChange={setQ} placeholder={t('inventory.searchPh')} />
           <FilterSelect value={cat} onChange={setCat}>
@@ -265,7 +313,7 @@ export default function Inventory() {
               </option>
             ))}
           </FilterSelect>
-          {!scope && (
+          {!viewScope && (
             <FilterSelect value={branch} onChange={setBranch}>
               <option value="all">{t('common.allBranches')}</option>
               {branches.map((b) => (
@@ -295,7 +343,25 @@ export default function Inventory() {
             </button>
           )}
         </Toolbar>
-        <DataTable serial rows={filtered} columns={columns} rowKey={(r) => r.key} onRowClick={(r) => setSelected(r.p)} pageSize={12} initialSort={{ key: 'name', dir: 'asc' }} />
+        <DataTable
+          compact
+          serial
+          rows={filtered}
+          columns={columns}
+          rowKey={(r) => r.key}
+          onRowClick={(r) => setSelected(r.p)}
+          pageSize={12}
+          initialSort={{ key: 'name', dir: 'asc' }}
+          footLabel={t('common.total')}
+          foot={{
+            initial: num(filtered.reduce((a, r) => a + r.initial, 0)),
+            transferred: num(filtered.reduce((a, r) => a + r.transferred, 0)),
+            sold: num(filtered.reduce((a, r) => a + r.sold, 0)),
+            qty: num(filtered.reduce((a, r) => a + r.qty, 0)),
+            totalBuy: num(filtered.reduce((a, r) => a + r.qty * r.p.buyPrice, 0)),
+            totalSell: num(filtered.reduce((a, r) => a + r.qty * r.p.sellPrice, 0)),
+          }}
+        />
       </Card>
 
       {adding && <AddQuantityModal product={adding.p} branchId={adding.branchId} onClose={() => setAdding(null)} />}
@@ -333,7 +399,7 @@ function ProductDrawer({ product, onClose, onEdit, canEdit, showCost }: { produc
       open
       onClose={onClose}
       title={t('inventory.productDetails')}
-      subtitle={product.sku}
+      subtitle={product.name}
       footer={
         canEdit && (
           <Button icon={Pencil} onClick={() => onEdit(product)}>
@@ -466,7 +532,7 @@ function StockCountModal({ open, onClose, defaultBranch, lockBranch }: { open: b
         </div>
         <div className="overflow-hidden rounded-xl border border-line">
           <table className="w-full text-sm">
-            <thead className="bg-slate-50 text-left text-[11.5px] font-semibold tracking-wide text-slate-500 uppercase">
+            <thead className="bg-slate-100/80 text-left text-[12px] font-semibold text-slate-700">
               <tr>
                 <th className="w-12 py-2.5 pr-2 pl-4">{t('table.serial')}</th>
                 <th className="px-4 py-2.5">{t('inventory.name')}</th>
@@ -484,18 +550,12 @@ function StockCountModal({ open, onClose, defaultBranch, lockBranch }: { open: b
                     <td className="tabular w-12 py-2.5 pr-2 pl-4 text-slate-500">{i + 1}</td>
                     <td className="px-4 py-2.5">
                       <p className="font-medium text-slate-800">{p.name}</p>
-                      <p className="font-mono text-[11.5px] text-slate-400">{p.sku}</p>
                     </td>
                     <td className="tabular px-4 py-2.5 text-right text-slate-600">{num(system)}</td>
                     <td className="px-4 py-2.5 text-right">
-                      <input
-                        type="number"
-                        min={0}
-                        value={v ?? ''}
-                        placeholder={String(system)}
-                        onChange={(e) => setCounts({ ...counts, [p.id]: e.target.value })}
-                        className="input tabular ml-auto h-8 w-24 text-right"
-                      />
+                      <div className="ml-auto w-24">
+                        <AmountInput decimals value={v ?? ''} placeholder={String(system)} onValueChange={(x) => setCounts({ ...counts, [p.id]: x })} className="tabular h-8 text-right" />
+                      </div>
                     </td>
                     <td className={cn('tabular px-4 py-2.5 text-right font-semibold', diff === null || diff === 0 ? 'text-slate-400' : diff > 0 ? 'text-emerald-600' : 'text-red-600')}>
                       {diff === null ? '—' : diff > 0 ? `+${diff}` : diff}

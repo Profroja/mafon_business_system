@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { Bell, Building, ChevronRight, Coins, Languages, Plus, Receipt, Ruler, Save, Store, Tags, Trash2, UserCog } from 'lucide-react'
 import { toast } from '@/lib/alert'
-import { Button, Card, Field, Input, PageHeader, Textarea, Toggle } from '@/components/ui/primitives'
+import { Button, Card, Field, Input, PageHeader, Textarea, Toggle, CardHeader } from '@/components/ui/primitives'
 import { ConfirmDialog } from '@/components/ui/overlays'
 import { CategoryIcon } from '@/components/domain'
 import { useData } from '@/store/data'
@@ -27,10 +27,7 @@ const SECTIONS: { key: Section; icon: typeof Building }[] = [
 function Panel({ title, subtitle, children, footer }: { title: string; subtitle?: string; children: ReactNode; footer?: ReactNode }) {
   return (
     <Card>
-      <div className="border-b border-line px-6 py-4">
-        <h3 className="text-[15px] font-semibold text-slate-900">{title}</h3>
-        {subtitle && <p className="text-[13px] text-slate-500">{subtitle}</p>}
-      </div>
+      <CardHeader title={title} subtitle={subtitle} />
       <div className="p-6">{children}</div>
       {footer && <div className="flex justify-end gap-2 border-t border-line bg-slate-50/50 px-6 py-3.5">{footer}</div>}
     </Card>
@@ -163,7 +160,9 @@ export default function Settings() {
                   return (
                     <li key={u.id} className="flex items-center gap-3 px-4 py-2.5">
                       <Ruler className="size-4 text-slate-400" />
-                      <span className="flex-1 text-sm font-medium text-slate-800">{u.name.sw} <span className="font-normal text-slate-400">/ {u.name.en}</span></span>
+                      <span className="flex-1 text-sm font-medium text-slate-800">
+                        {u.name.sw} <span className="font-normal text-slate-400">/ {u.name.en}</span>
+                      </span>
                       <span className="text-xs text-slate-500">{t('settings.productsCount', { n: used })}</span>
                       <button
                         disabled={used > 0}
@@ -200,7 +199,9 @@ export default function Settings() {
                   const used = products.filter((p) => p.categoryId === c.id).length
                   return (
                     <li key={c.id} className="flex items-center gap-3 rounded-xl border border-line px-3.5 py-2.5">
-                      <span className="grid size-8 place-items-center rounded-lg bg-navy-50 text-navy-700"><CategoryIcon icon={c.icon} className="size-4" /></span>
+                      <span className="grid size-8 place-items-center rounded-lg bg-navy-50 text-navy-700">
+                        <CategoryIcon icon={c.icon} className="size-4" />
+                      </span>
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-medium text-slate-800">{loc(c.name)}</p>
                         <p className="text-xs text-slate-500">{t('settings.productsCount', { n: used })}</p>
@@ -241,7 +242,15 @@ export default function Settings() {
                 <Toggle checked={draft.notifyEmail} onChange={(v) => setDraft({ ...draft, notifyEmail: v })} label={t('settings.emailAlerts')} />
                 <div className="max-w-md border-t border-line pt-5">
                   <Field label={`${t('settings.threshold')}: ${draft.lowStockThresholdPct}%`} hint={t('settings.thresholdHint')}>
-                    <input type="range" min={50} max={200} step={10} value={draft.lowStockThresholdPct} onChange={(e) => setDraft({ ...draft, lowStockThresholdPct: Number(e.target.value) })} className="w-full accent-navy-800" />
+                    <input
+                      type="range"
+                      min={50}
+                      max={200}
+                      step={10}
+                      value={draft.lowStockThresholdPct}
+                      onChange={(e) => setDraft({ ...draft, lowStockThresholdPct: Number(e.target.value) })}
+                      className="w-full accent-navy-800"
+                    />
                   </Field>
                 </div>
               </div>
@@ -258,7 +267,10 @@ export default function Settings() {
                   <button
                     key={l.code}
                     onClick={() => i18n.changeLanguage(l.code)}
-                    className={cn('flex cursor-pointer items-center gap-3 rounded-xl border p-4 text-left transition', i18n.language === l.code ? 'border-navy-700 bg-navy-50/60 ring-1 ring-navy-700' : 'border-line hover:border-slate-300')}
+                    className={cn(
+                      'flex cursor-pointer items-center gap-3 rounded-xl border p-4 text-left transition',
+                      i18n.language === l.code ? 'border-navy-700 bg-navy-50/60 ring-1 ring-navy-700' : 'border-line hover:border-slate-300',
+                    )}
                   >
                     <span className="grid size-10 place-items-center rounded-lg bg-white text-sm font-bold text-navy-800 ring-1 ring-line">{l.code.toUpperCase()}</span>
                     <span>

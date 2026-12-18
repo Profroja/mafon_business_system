@@ -1,4 +1,4 @@
-import { ArrowLeftRight, BookCheck, CalendarDays, Boxes, ChartColumn, HandCoins, LayoutDashboard, ReceiptText, Settings, ShoppingCart, Store, UserCog, Users, Wallet, type LucideIcon } from 'lucide-react'
+import { ArrowLeftRight, BookCheck, Boxes, ChartColumn, HandCoins, LayoutDashboard, ReceiptText, Settings, ShoppingCart, Store, UserCog, Users, Wallet, type LucideIcon } from 'lucide-react'
 import type { NavKey } from '@/store/session'
 
 export interface NavItem {
@@ -14,7 +14,6 @@ export const navGroups: { key: string; items: NavItem[] }[] = [
     items: [
       { key: 'pos', path: '/pos', icon: ShoppingCart },
       { key: 'sales', path: '/sales', icon: ReceiptText },
-      { key: 'dailySales', path: '/daily-sales', icon: CalendarDays },
       { key: 'customers', path: '/customers', icon: Users },
     ],
   },

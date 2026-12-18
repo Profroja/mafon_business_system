@@ -1,16 +1,19 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SnTd, SnTh } from '@/components/ui/DataTable'
-import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Scale } from 'lucide-react'
 import { Card, CardHeader, PageHeader, Select } from '@/components/ui/primitives'
+import { Panel, Pill, panelTint, pt } from '@/components/ui/Panel'
 import { NoBranchesYet, useLookups } from '@/components/domain'
 import { useData } from '@/store/data'
 import { useScopeBranch } from '@/store/session'
-import { dayMoney, sumMoney, weekDays, type DayMoney } from '@/lib/money'
+import { dayMoney, daysBetween, rangeMoney, sumMoney, weekDays, type DayMoney } from '@/lib/money'
 import { cn, fmtDate, isoDay, num } from '@/lib/utils'
+import { useReceiptViewer } from '@/components/ReceiptViewer'
 import { ExportMenu } from '@/components/ExportMenu'
 import { dailyMoneyDoc, moneySummary, weekMoneyTable } from '@/lib/moneyReports'
 import type { ReportDoc } from '@/lib/report'
+import type { DailyClosing as Closing } from '@/data/types'
 
 /**
  * Dashboard for managers (anyone who can see Cash Flow): three tables only.
@@ -105,7 +108,13 @@ export default function ManagerDashboard() {
 
       {/* 1. Daily sales */}
       <Card className="min-w-0">
-        <CardHeader className="flex-wrap" title={t('dashboard.dailySales')} subtitle={t('dashboard.dailySalesSub')} action={<WeekNav offset={salesWeek} onChange={setSalesWeek} days={salesDays} />} />
+        <CardHeader
+          tone="blue"
+          className="flex-wrap"
+          title={t('dashboard.dailySales')}
+          subtitle={t('dashboard.dailySalesSub')}
+          action={<WeekNav offset={salesWeek} onChange={setSalesWeek} days={salesDays} />}
+        />
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
@@ -159,6 +168,7 @@ export default function ManagerDashboard() {
       {/* 3. Weekly money flow */}
       <Card className="min-w-0">
         <CardHeader
+          tone="navy"
           className="flex-wrap"
           title={t('dashboard.weeklyMoneyFlow')}
           subtitle={t('dashboard.weeklyMoneyFlowSub')}
@@ -212,84 +222,186 @@ export default function ManagerDashboard() {
   )
 }
 
-/** One day's money for each branch, with the overall total. Also shown on the managers' dashboard. */
-export function MoneyFlowCard() {
+/** One day's money for each branch, with the overall total and whether the day is closed. Also shown on the managers' dashboard. */
+/** With from/to (the dashboard's date filter) it adds up those days and shows no day picker of its own. */
+export function MoneyFlowCard({ className, from, to }: { className?: string; from?: string; to?: string }) {
   const { t } = useTranslation()
   const L = useLookups()
   const scope = useScopeBranch()
   const sales = useData((s) => s.sales)
   const expenses = useData((s) => s.expenses)
+  const closings = useData((s) => s.closings)
   const allBranches = useData((s) => s.branches)
+  const [slipBtn, slipViewer] = useReceiptViewer()
   const branches = useMemo(
     () => [...allBranches].filter((b) => !scope || b.id === scope).sort((a, b) => (a.type === 'main' ? -1 : b.type === 'main' ? 1 : a.name.localeCompare(b.name))),
     [allBranches, scope],
   )
   const many = branches.length > 1
   const today = isoDay(new Date())
-  const [day, setDay] = useState(today)
-  const dayRows = useMemo(() => branches.map((b) => ({ b, m: dayMoney(sales, expenses, day, b.id) })), [branches, sales, expenses, day])
-  const dayTotal = sumMoney(dayRows.map((r) => r.m))
+  const [picked, setPicked] = useState(today)
+  const ranged = !!(from && to)
+  const day = ranged ? from! : picked
+  const last = ranged ? to! : picked
+  // One branch: a row per day, like the weekly Cash Flow table. Several branches: a row per branch.
+  const rows = useMemo(() => {
+    const custody = (cs: Closing[]) => ({
+      kept: cs.reduce((a, c) => a + c.keptInSafe, 0),
+      deposited: cs.reduce((a, c) => a + c.deposited, 0),
+      slips: cs.filter((c) => c.deposited > 0 && c.depositSlipUrl),
+    })
+    if (!many) {
+      const b = branches[0]
+      if (!b) return []
+      return daysBetween(day, last < today ? last : today).map((d) => {
+        const c = closings.find((x) => x.branchId === b.id && x.day === d)
+        return {
+          key: d,
+          day: d,
+          name: fmtDate(`${d}T12:00:00`, { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' }),
+          m: dayMoney(sales, expenses, d, b.id),
+          status: c?.status as Status,
+          closed: !!c,
+          ...custody(c ? [c] : []),
+        }
+      })
+    }
+    return branches.map((b) => {
+      const m = rangeMoney(sales, expenses, day, last, b.id)
+      // status over the days that had sales (up to today): open if any is not closed, checked if all are checked
+      const days = daysBetween(day, last < today ? last : today).filter((d) => d === day || dayMoney(sales, expenses, d, b.id).total > 0)
+      const cs = days.map((d) => closings.find((c) => c.branchId === b.id && c.day === d))
+      const status: Status = cs.some((c) => !c) ? undefined : cs.every((c) => c?.status === 'verified') ? 'verified' : 'submitted'
+      const closed = closings.filter((c) => c.branchId === b.id && c.day >= day && c.day <= last)
+      return { key: b.id, day: '', name: b.name, m, status, closed: closed.length > 0, ...custody(closed) }
+    })
+  }, [many, branches, sales, expenses, closings, day, last, today])
+  const total = sumMoney(rows.map((r) => r.m))
+  const keptTot = rows.reduce((a, r) => a + r.kept, 0)
+  const depositedTot = rows.reduce((a, r) => a + r.deposited, 0)
   const where = scope ? (branches[0]?.name ?? '') : t('common.allBranches')
 
   return (
-    <Card className="min-w-0">
-      <CardHeader
-        className="flex-wrap"
-        title={scope ? t('dashboard.moneyFlowOf', { branch: branches[0]?.name }) : t('dashboard.moneyFlow')}
-        subtitle={t('dashboard.moneyFlowSub')}
-        action={
-          <div className="flex flex-wrap items-center gap-2">
-            <DayNav day={day} onChange={setDay} max={today} />
-            <ExportMenu
-              size="sm"
-              build={() =>
-                dailyMoneyDoc(
-                  t,
-                  L,
-                  day,
-                  where,
-                  dayRows.map((r) => ({ name: r.b.name, m: r.m })),
-                )
-              }
-            />
-          </div>
-        }
-      />
+    <Panel
+      tone="navy"
+      icon={Scale}
+      className={className}
+      title={scope ? t('dashboard.moneyFlowOf', { branch: branches[0]?.name }) : t('dashboard.moneyFlow')}
+      subtitle={
+        ranged ? `${fmtDate(`${day}T12:00:00`, { day: 'numeric', month: 'short' })} – ${fmtDate(`${last}T12:00:00`, { day: 'numeric', month: 'short', year: 'numeric' })}` : t('dashboard.moneyFlowSub')
+      }
+      action={
+        <div className="flex flex-wrap items-center gap-2 text-white">
+          {!ranged && <DayNav day={picked} onChange={setPicked} max={today} />}
+          <ExportMenu
+            size="sm"
+            build={() =>
+              dailyMoneyDoc(
+                t,
+                L,
+                day,
+                where,
+                rows.map((r) => ({ name: r.name, m: r.m, safe: { kept: r.kept, deposited: r.deposited } })),
+                last,
+                many ? undefined : t('common.date'),
+              )
+            }
+          />
+        </div>
+      }
+    >
       <div className="overflow-x-auto">
-        <table className="w-full text-sm">
+        <table className={pt.table}>
           <thead>
-            <tr className={headRow}>
-              <SnTh />
-              <th className="px-5 py-2.5">{t('common.branch')}</th>
-              <MoneyHeads />
+            <tr className={pt.head}>
+              <SnTh className={pt.sn} />
+              <th className={pt.th}>{many ? t('common.branch') : t('common.date')}</th>
+              <th className={cn(pt.th, 'text-right')}>{t('cashflow.takings')}</th>
+              <th className={cn(pt.th, 'text-right')}>{t('nav.expenses')}</th>
+              <th className={cn(pt.th, 'text-right')}>{t('cashflow.bank')}</th>
+              <th className={cn(pt.th, 'text-right')}>{t('cashflow.lipaNamba')}</th>
+              <th className={cn(pt.th, 'text-right')}>{t('closing.cashOnHand')}</th>
+              <th className={cn(pt.th, 'text-right')}>{t('closing.keptInSafe')}</th>
+              <th className={cn(pt.th, 'text-right')}>{t('closing.deposited')}</th>
+              <th className={cn(pt.th, 'text-center')}>{t('common.status')}</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100">
-            {dayRows.map(({ b, m }, i) => (
-              <tr key={b.id}>
-                <SnTd n={i + 1} />
-                <td className="px-5 py-3 font-medium whitespace-nowrap text-slate-800">{b.name}</td>
-                <MoneyCells m={m} />
+          <tbody>
+            {rows.map((r, i) => (
+              <tr key={r.key} className={pt.row}>
+                <SnTd n={i + 1} className={pt.sn} />
+                <td className={cn(pt.td, 'font-medium whitespace-nowrap text-slate-800')}>{r.name}</td>
+                <td className={cn(pt.td, pt.num, 'text-slate-800')}>{num(r.m.total)}</td>
+                <td className={cn(pt.td, pt.num, r.m.expenseTotal ? 'text-red-600' : 'text-slate-400')}>{num(r.m.expenseTotal)}</td>
+                <td className={cn(pt.td, pt.num, 'text-slate-700')}>{num(r.m.bank)}</td>
+                <td className={cn(pt.td, pt.num, 'text-slate-700')}>{num(r.m.lipaNamba)}</td>
+                <td className={cn(pt.td, pt.num, 'font-semibold', r.m.cashOnHand < 0 ? 'text-red-600' : 'text-slate-900')}>{num(r.m.cashOnHand)}</td>
+                <td className={cn(pt.td, pt.num)}>
+                  {r.closed ? (
+                    <span className={cn('font-medium', r.kept < 0 ? 'text-red-600' : 'text-amber-800')}>{num(r.kept)}</span>
+                  ) : (
+                    <span className="text-xs text-slate-400">{t('cashflow.notClosed')}</span>
+                  )}
+                </td>
+                <td className={cn(pt.td, 'text-right whitespace-nowrap')}>
+                  {r.closed ? (
+                    <span className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                      <span className="tabular font-medium text-sky-800">{num(r.deposited)}</span>
+                      {r.slips.map((c) =>
+                        slipBtn(
+                          c.depositSlipUrl,
+                          `${t('closing.viewSlip')} · ${L.branch(c.branchId)?.name} · ${fmtDate(`${c.day}T12:00:00`)}`,
+                          r.slips.length > 1 ? fmtDate(`${c.day}T12:00:00`, { day: '2-digit', month: '2-digit' }) : t('closing.slipShort'),
+                        ),
+                      )}
+                    </span>
+                  ) : (
+                    <span className="text-xs text-slate-400">{t('cashflow.notClosed')}</span>
+                  )}
+                </td>
+                <td className={cn(pt.td, 'text-center')}>
+                  <ClosingPill status={r.status} />
+                </td>
               </tr>
             ))}
           </tbody>
-          {many && (
+          {rows.length > 1 && (
             <tfoot>
-              <tr className={footRow}>
-                <td colSpan={2} className="px-5 py-3 uppercase">
-                  {t('dashboard.overall')}
+              <tr className={cn(pt.foot, panelTint.navy)}>
+                <td colSpan={2} className={pt.td}>
+                  {many ? t('common.allBranches') : t('common.total')}
                 </td>
-                <MoneyCells m={dayTotal} total />
+                <td className={cn(pt.td, pt.num)}>{num(total.total)}</td>
+                <td className={cn(pt.td, pt.num, 'text-red-600')}>{num(total.expenseTotal)}</td>
+                <td className={cn(pt.td, pt.num)}>{num(total.bank)}</td>
+                <td className={cn(pt.td, pt.num)}>{num(total.lipaNamba)}</td>
+                <td className={cn(pt.td, pt.num, 'text-navy-900')}>{num(total.cashOnHand)}</td>
+                <td className={cn(pt.td, pt.num, 'text-amber-800')}>{num(keptTot)}</td>
+                <td className={cn(pt.td, pt.num, 'text-sky-800')}>{num(depositedTot)}</td>
+                <td className={cn(pt.td, 'text-center')}>
+                  <ClosingPill status={rows.some((r) => !r.status) ? undefined : rows.every((r) => r.status === 'verified') ? 'verified' : 'submitted'} />
+                </td>
               </tr>
             </tfoot>
           )}
         </table>
       </div>
-    </Card>
+      {slipViewer}
+    </Panel>
   )
 }
 
-export const headRow = 'border-y border-line bg-slate-50/70 text-left text-[11.5px] font-semibold tracking-wide whitespace-nowrap text-slate-500 uppercase'
+type Status = 'submitted' | 'verified' | undefined
+
+/** Short closing status: not closed (orange), closed and waiting (blue), checked (green) */
+export function ClosingPill({ status }: { status?: 'submitted' | 'verified' }) {
+  const { t } = useTranslation()
+  if (status === 'verified') return <Pill tone="green">{t('dashboard.pillVerified')}</Pill>
+  if (status === 'submitted') return <Pill tone="blue">{t('dashboard.pillClosed')}</Pill>
+  return <Pill tone="orange">{t('dashboard.pillOpen')}</Pill>
+}
+
+export const headRow = 'border-y border-line bg-slate-100/80 text-left text-[12px] font-semibold whitespace-nowrap text-slate-700'
 export const footRow = 'border-t-2 border-slate-200 bg-slate-50/70 font-bold text-slate-900'
 
 export function DateCell({ day, future }: { day: string; future?: boolean }) {
@@ -349,7 +461,7 @@ function Stepper({ label, onPrev, onNext, nextDisabled, hint }: { label: ReactNo
   const { t } = useTranslation()
   return (
     <div className="flex items-center gap-2">
-      {hint && <span className="hidden text-xs text-slate-500 md:inline">{hint}</span>}
+      {hint && <span className="hidden text-xs opacity-70 md:inline">{hint}</span>}
       <div className="flex items-center rounded-lg border border-line bg-white">
         <button onClick={onPrev} className="grid size-9 cursor-pointer place-items-center text-slate-500 hover:text-slate-900" aria-label={t('common.previous')}>
           <ChevronLeft className="size-4" />
@@ -382,7 +494,7 @@ export function WeekNav({ offset, onChange, days }: { offset: number; onChange: 
   )
 }
 
-function DayNav({ day, onChange, max }: { day: string; onChange: (d: string) => void; max: string }) {
+export function DayNav({ day, onChange, max }: { day: string; onChange: (d: string) => void; max: string }) {
   const { t } = useTranslation()
   const shift = (n: number) => {
     const d = new Date(`${day}T12:00:00`)

@@ -12,10 +12,18 @@ export interface Column<T> {
   align?: 'left' | 'right' | 'center'
   className?: string
   /** hide the column on screens narrower than this ('wide' = 1800px) */
-  hideBelow?: 'sm' | 'md' | 'lg' | 'xl' | '2xl' | 'wide'
+  hideBelow?: 'sm' | 'md' | 'lg' | 'xl' | '2xl' | 'wide' | 'xwide'
 }
 
-const hide = { sm: 'hidden sm:table-cell', md: 'hidden md:table-cell', lg: 'hidden lg:table-cell', xl: 'hidden xl:table-cell', '2xl': 'hidden 2xl:table-cell', wide: 'hidden min-[1800px]:table-cell' }
+const hide = {
+  sm: 'hidden sm:table-cell',
+  md: 'hidden md:table-cell',
+  lg: 'hidden lg:table-cell',
+  xl: 'hidden xl:table-cell',
+  '2xl': 'hidden 2xl:table-cell',
+  wide: 'hidden min-[1800px]:table-cell',
+  xwide: 'hidden min-[2200px]:table-cell',
+}
 
 export function DataTable<T>({
   rows,
@@ -28,6 +36,9 @@ export function DataTable<T>({
   emptyText,
   dense,
   serial = true,
+  foot,
+  footLabel,
+  compact,
 }: {
   rows: T[]
   columns: Column<T>[]
@@ -40,6 +51,11 @@ export function DataTable<T>({
   dense?: boolean
   /** S/N column (on by default; every table in the system has one): the row's position in the current order, counting across pages */
   serial?: boolean
+  /** totals row under the table (all rows, not just this page), keyed by column; footLabel goes in the first column */
+  foot?: Partial<Record<string, ReactNode>>
+  footLabel?: ReactNode
+  /** tighter side padding for tables with many columns */
+  compact?: boolean
 }) {
   const { t } = useTranslation()
   const [sort, setSort] = useState(initialSort ?? null)
@@ -65,28 +81,28 @@ export function DataTable<T>({
   const current = Math.min(page, pages - 1)
   const visible = sorted.slice(current * pageSize, current * pageSize + pageSize)
 
-  const toggleSort = (key: string) =>
-    setSort((s) => (s?.key === key ? (s.dir === 'asc' ? { key, dir: 'desc' } : null) : { key, dir: 'asc' }))
+  const toggleSort = (key: string) => setSort((s) => (s?.key === key ? (s.dir === 'asc' ? { key, dir: 'desc' } : null) : { key, dir: 'asc' }))
 
   return (
     <div>
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
-            <tr className="border-y border-line bg-slate-50/70">
-              {serial && <th className="w-12 py-2.5 pr-2 pl-5 text-left text-[11.5px] font-semibold tracking-wide whitespace-nowrap text-slate-500 uppercase">{t('table.serial')}</th>}
+            <tr className="border-y border-line bg-slate-100/80">
+              {serial && <th className="w-12 py-2.5 pr-2 pl-5 text-left text-[12px] font-semibold whitespace-nowrap text-slate-700">{t('table.serial')}</th>}
               {columns.map((c) => (
                 <th
                   key={c.key}
                   className={cn(
-                    'px-4 py-2.5 text-left text-[11.5px] font-semibold tracking-wide whitespace-nowrap text-slate-500 uppercase first:pl-5 last:pr-5',
+                    compact ? 'px-2.5' : 'px-4',
+                    'py-2.5 text-left text-[12px] font-semibold whitespace-nowrap text-slate-700 first:pl-5 last:pr-5',
                     c.align === 'right' && 'text-right',
                     c.align === 'center' && 'text-center',
                     c.hideBelow && hide[c.hideBelow],
                   )}
                 >
                   {c.sortValue ? (
-                    <button onClick={() => toggleSort(c.key)} className={cn('inline-flex cursor-pointer items-center gap-1 uppercase hover:text-slate-800', sort?.key === c.key && 'text-navy-800')}>
+                    <button onClick={() => toggleSort(c.key)} className={cn('inline-flex cursor-pointer items-center gap-1 hover:text-navy-800', sort?.key === c.key && 'text-navy-800')}>
                       {c.header}
                       {sort?.key === c.key ? sort.dir === 'asc' ? <ArrowUp className="size-3" /> : <ArrowDown className="size-3" /> : <ChevronsUpDown className="size-3 opacity-50" />}
                     </button>
@@ -105,7 +121,8 @@ export function DataTable<T>({
                   <td
                     key={c.key}
                     className={cn(
-                      'px-4 whitespace-nowrap text-slate-700 first:pl-5 last:pr-5',
+                      compact ? 'px-2.5' : 'px-4',
+                      'whitespace-nowrap text-slate-700 first:pl-5 last:pr-5',
                       dense ? 'py-2' : 'py-3',
                       c.align === 'right' && 'tabular text-right',
                       c.align === 'center' && 'text-center',
@@ -119,14 +136,33 @@ export function DataTable<T>({
               </tr>
             ))}
           </tbody>
+          {foot && rows.length > 0 && (
+            <tfoot>
+              <tr className="border-t-2 border-slate-200 bg-slate-50 font-bold text-slate-900">
+                {serial && <td className="py-3 pr-2 pl-5" />}
+                {columns.map((c, i) => (
+                  <td
+                    key={c.key}
+                    className={cn(
+                      compact ? 'px-2.5' : 'px-4',
+                      'py-3 whitespace-nowrap first:pl-5 last:pr-5',
+                      c.align === 'right' && 'tabular text-right',
+                      c.align === 'center' && 'text-center',
+                      c.hideBelow && hide[c.hideBelow],
+                    )}
+                  >
+                    {foot[c.key] ?? (i === 0 ? footLabel : null)}
+                  </td>
+                ))}
+              </tr>
+            </tfoot>
+          )}
         </table>
         {rows.length === 0 && <EmptyState icon={Inbox} title={emptyTitle ?? t('common.noResults')} text={emptyText ?? t('common.noResultsText')} />}
       </div>
       {rows.length > pageSize && (
         <div className="flex flex-col items-center justify-between gap-3 border-t border-line px-5 py-3 text-[13px] text-slate-500 sm:flex-row">
-          <span>
-            {t('table.showing', { from: num(current * pageSize + 1), to: num(Math.min(sorted.length, (current + 1) * pageSize)), total: num(sorted.length) })}
-          </span>
+          <span>{t('table.showing', { from: num(current * pageSize + 1), to: num(Math.min(sorted.length, (current + 1) * pageSize)), total: num(sorted.length) })}</span>
           <div className="flex items-center gap-1">
             <PageBtn disabled={current === 0} onClick={() => setPage(current - 1)}>
               <ChevronLeft className="size-4" />
@@ -188,4 +224,18 @@ export function SnTh({ className }: { className?: string }) {
 /** S/N body cell for hand-built tables. */
 export function SnTd({ n, className }: { n: number; className?: string }) {
   return <td className={cn('tabular w-12 py-3 pr-2 pl-5 whitespace-nowrap text-slate-500', className)}>{n}</td>
+}
+
+/** A column header split over two lines at the space nearest the middle, so a long title does not widen its column */
+export function TwoLine({ text }: { text: string }) {
+  const spaces = [...text.matchAll(/ /g)].map((m) => m.index!)
+  if (!spaces.length) return <>{text}</>
+  const i = spaces.reduce((best, x) => (Math.abs(x - text.length / 2) < Math.abs(best - text.length / 2) ? x : best))
+  return (
+    <span className="inline-block leading-tight">
+      {text.slice(0, i)}
+      <br />
+      {text.slice(i + 1)}
+    </span>
+  )
 }

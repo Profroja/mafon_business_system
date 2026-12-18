@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ArrowRight, PackageCheck, Plus, Truck, X } from 'lucide-react'
+import { ArrowLeftRight as HdrArrowLeftRight } from 'lucide-react'
 import { toast } from '@/lib/alert'
 import { fieldErrors, toastError } from '@/lib/errors'
-import { Button, Card, Field, Input, PageHeader, Select, Textarea } from '@/components/ui/primitives'
-import { DataTable, type Column } from '@/components/ui/DataTable'
+import { AmountInput, Button, Card, Field, PageHeader, Select, Textarea, CardHeader } from '@/components/ui/primitives'
+import { DataTable, TwoLine, type Column } from '@/components/ui/DataTable'
 import { FilterSelect, SearchBox, Toolbar } from '@/components/ui/Toolbar'
 import { ConfirmDialog, Drawer, Modal } from '@/components/ui/overlays'
 import { SearchSelect } from '@/components/ui/SearchSelect'
@@ -65,13 +66,14 @@ export default function Transfers() {
       .sort((a, b) => Number(!!nextAction(b, user)) - Number(!!nextAction(a, user)))
   }, [all, scope, view, q, user, mine]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const actionButton = (x: Transfer, size: 'sm' | 'md' = 'sm') => {
+  // compact: in the table the button shows only its icon (with a tooltip) unless the screen is very wide
+  const actionButton = (x: Transfer, size: 'sm' | 'md' = 'sm', compact = false) => {
     const a = nextAction(x, user)
     if (!a) return null
     const m = meta[a]
     return (
-      <Button size={size} variant={a === 'received' ? 'success' : 'primary'} icon={m.icon} onClick={() => setPending({ tr: x, action: a })}>
-        {t(m.label)}
+      <Button size={size} variant={a === 'received' ? 'success' : 'primary'} icon={m.icon} onClick={() => setPending({ tr: x, action: a })} title={t(m.label)} aria-label={t(m.label)}>
+        {compact ? <span className="hidden min-[2200px]:inline">{t(m.label)}</span> : t(m.label)}
       </Button>
     )
   }
@@ -87,75 +89,91 @@ export default function Transfers() {
 
   const columns: Column<Transfer>[] = [
     {
-      key: 'code',
-      header: t('transfers.code'),
-      render: (x) => (
-        <div>
-          <p className="font-medium text-slate-900">{x.code}</p>
-          <p className="text-xs text-slate-400">{fmtDate(x.date)}</p>
-        </div>
-      ),
+      key: 'date',
+      header: t('common.date'),
+      render: (x) => <span className="text-slate-700">{fmtDate(x.date, { day: '2-digit', month: '2-digit', year: '2-digit' })}</span>,
       sortValue: (x) => x.date,
     },
     {
-      key: 'route',
-      header: t('transfers.route'),
-      render: (x) => (
-        <span className="inline-flex items-center gap-1.5 text-slate-700">
-          {L.branch(x.fromBranchId)?.name}
-          <ArrowRight className="size-3.5 text-slate-400" />
-          <span className={cn(x.toBranchId === (scope ?? mine) && 'font-semibold text-slate-900')}>{L.branch(x.toBranchId)?.name}</span>
-        </span>
-      ),
+      key: 'code',
+      header: t('transfers.code'),
+      render: (x) => <span className="font-medium text-slate-900">{x.code}</span>,
+      sortValue: (x) => x.code,
+    },
+    {
+      key: 'from',
+      header: t('dashboard.colFrom'),
+      className: 'min-w-24 whitespace-normal',
+      render: (x) => <span className="text-slate-700">{L.branch(x.fromBranchId)?.name}</span>,
+      sortValue: (x) => L.branch(x.fromBranchId)?.name ?? '',
+    },
+    {
+      key: 'to',
+      header: t('dashboard.colTo'),
+      className: 'min-w-24 whitespace-normal',
+      render: (x) => <span className={cn('text-slate-700', x.toBranchId === (scope ?? mine) && 'font-semibold text-slate-900')}>{L.branch(x.toBranchId)?.name}</span>,
+      sortValue: (x) => L.branch(x.toBranchId)?.name ?? '',
     },
     {
       key: 'items',
       header: t('stockIn.product'),
+      className: 'min-w-28 whitespace-normal',
       render: (x) => (
-        <span className="block max-w-56 truncate text-slate-600">
-          {num(x.items[0].qty)} × {L.product(x.items[0].productId)?.name}
+        <span className="text-slate-700">
+          {L.product(x.items[0].productId)?.name}
           {x.items.length > 1 && <span className="ml-1 text-xs text-slate-400">+{x.items.length - 1}</span>}
         </span>
       ),
-      hideBelow: 'md',
+      sortValue: (x) => L.product(x.items[0].productId)?.name ?? '',
+    },
+    {
+      key: 'qty',
+      header: t('closing.qty'),
+      align: 'right',
+      render: (x) => <span className="tabular font-medium text-slate-900">{num(x.items.reduce((a, i) => a + i.qty, 0))}</span>,
+      sortValue: (x) => x.items.reduce((a, i) => a + i.qty, 0),
     },
     // Prices: each (one item per transfer) and the whole quantity, at buying and at selling price
     {
       key: 'buyEach',
-      header: t('transfers.buyEach'),
+      header: <TwoLine text={t('transfers.buyEach')} />,
       align: 'right',
       render: (x) => <span className="tabular text-slate-600">{x.items.length === 1 ? num(L.product(x.items[0].productId)?.buyPrice ?? 0) : '—'}</span>,
-      hideBelow: 'xl',
-    },
-    {
-      key: 'sellEach',
-      header: t('transfers.sellEach'),
-      align: 'right',
-      render: (x) => <span className="tabular text-slate-600">{x.items.length === 1 ? num(L.product(x.items[0].productId)?.sellPrice ?? 0) : '—'}</span>,
-      hideBelow: 'xl',
-    },
-    {
-      key: 'buyTotal',
-      header: t('transfers.buyTotal'),
-      align: 'right',
-      render: (x) => <span className="tabular font-medium text-slate-900">{num(totals(x).buy)}</span>,
-      sortValue: (x) => totals(x).buy,
       hideBelow: 'lg',
     },
     {
+      key: 'sellEach',
+      header: <TwoLine text={t('transfers.sellEach')} />,
+      align: 'right',
+      render: (x) => <span className="tabular text-slate-600">{x.items.length === 1 ? num(L.product(x.items[0].productId)?.sellPrice ?? 0) : '—'}</span>,
+      hideBelow: 'lg',
+    },
+    {
+      key: 'buyTotal',
+      header: <TwoLine text={t('transfers.buyTotal')} />,
+      align: 'right',
+      render: (x) => <span className="tabular font-medium text-slate-900">{num(totals(x).buy)}</span>,
+      sortValue: (x) => totals(x).buy,
+      hideBelow: '2xl',
+    },
+    {
       key: 'sellTotal',
-      header: t('transfers.sellTotal'),
+      header: <TwoLine text={t('transfers.sellTotal')} />,
       align: 'right',
       render: (x) => <span className="tabular font-medium text-slate-900">{num(totals(x).sell)}</span>,
       sortValue: (x) => totals(x).sell,
       hideBelow: 'lg',
     },
-    { key: 'status', header: t('common.status'), render: (x) => <TransferBadge status={x.status} />, sortValue: (x) => x.status },
+    { key: 'status', header: t('common.status'), render: (x) => <TransferBadge status={x.status} className="whitespace-normal" />, sortValue: (x) => x.status, className: 'max-w-32' },
     {
       key: 'act',
-      header: t('common.actions'),
+      header: <span className="sr-only">{t('common.actions')}</span>,
       align: 'right',
-      render: (x) => <div className="flex justify-end" onClick={(e) => e.stopPropagation()}>{actionButton(x)}</div>,
+      render: (x) => (
+        <div className="flex justify-end" onClick={(e) => e.stopPropagation()}>
+          {actionButton(x, 'sm', true)}
+        </div>
+      ),
     },
   ]
 
@@ -168,10 +186,17 @@ export default function Transfers() {
       <PageHeader
         title={t('transfers.title')}
         subtitle={t('transfers.subtitle')}
-        actions={canWrite(user, 'transfers') && <Button icon={Plus} onClick={() => setCreating(true)}>{t('transfers.new')}</Button>}
+        actions={
+          canWrite(user, 'transfers') && (
+            <Button icon={Plus} onClick={() => setCreating(true)}>
+              {t('transfers.new')}
+            </Button>
+          )
+        }
       />
 
       <Card className="min-w-0">
+        <CardHeader tone="navy" icon={HdrArrowLeftRight} title={t('nav.transfers')} subtitle={t('reports.rowCount', { count: rows.length })} />
         <Toolbar>
           <SearchBox value={q} onChange={setQ} placeholder={`${t('transfers.code')}, ${t('stockIn.product').toLowerCase()}…`} className="sm:w-60" />
           <FilterSelect value={view} onChange={setView}>
@@ -185,7 +210,7 @@ export default function Transfers() {
             <option value="rejected">{t('transferStatus.rejected')}</option>
           </FilterSelect>
         </Toolbar>
-        <DataTable serial rows={rows} columns={columns} rowKey={(x) => x.id} onRowClick={(x) => setSelectedId(x.id)} pageSize={15} />
+        <DataTable serial compact rows={rows} columns={columns} rowKey={(x) => x.id} onRowClick={(x) => setSelectedId(x.id)} pageSize={15} />
       </Card>
 
       {creating && <NewTransferModal onClose={() => setCreating(false)} />}
@@ -256,7 +281,9 @@ export default function Transfers() {
             {selected.history.map((h) => (
               <li key={h.status + h.at} className="flex items-center justify-between gap-3">
                 <TransferBadge status={h.status} />
-                <span className="text-right text-xs text-slate-500">{fmtDateTime(h.at)} · {L.user(h.by)?.name}</span>
+                <span className="text-right text-xs text-slate-500">
+                  {fmtDateTime(h.at)} · {L.user(h.by)?.name}
+                </span>
               </li>
             ))}
           </ul>
@@ -274,6 +301,7 @@ function NewTransferModal({ onClose }: { onClose: () => void }) {
   const branches = useData((s) => s.branches)
   const products = useData((s) => s.products)
   const stock = useData((s) => s.stock)
+  const transfers = useData((s) => s.transfers)
   const addTransfer = useData((s) => s.addTransfer)
   const isGM = user.role === 'admin'
 
@@ -287,9 +315,16 @@ function NewTransferModal({ onClose }: { onClose: () => void }) {
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [saving, setSaving] = useState(false)
 
-  const stockAt = (id: string) => stock.find((s) => s.productId === id && s.branchId === from)?.qty ?? 0
+  const onHand = (id: string) => stock.find((s) => s.productId === id && s.branchId === from)?.qty ?? 0
+  // stock already asked for in transfers from this branch that are still waiting for approval
+  const reserved = (id: string) =>
+    transfers
+      .filter((x) => x.fromBranchId === from && (x.status === 'pending' || x.status === 'approved'))
+      .reduce((a, x) => a + x.items.filter((i) => i.productId === id).reduce((b, i) => b + i.qty, 0), 0)
+  const stockAt = (id: string) => Math.max(0, onHand(id) - reserved(id))
   const offered = products.filter((p) => stockAt(p.id) > 0)
   const available = productId ? stockAt(productId) : 0
+  const held = productId ? reserved(productId) : 0
   const product = products.find((p) => p.id === productId)
 
   const save = async () => {
@@ -322,25 +357,57 @@ function NewTransferModal({ onClose }: { onClose: () => void }) {
       subtitle={t(isGM ? 'transfers.newSubGM' : 'transfers.newSub')}
       footer={
         <>
-          <Button variant="secondary" onClick={onClose}>{t('common.cancel')}</Button>
-          <Button icon={Truck} loading={saving} onClick={save}>{t(isGM ? 'transfers.sendNow' : 'transfers.submit')}</Button>
+          <Button variant="secondary" onClick={onClose}>
+            {t('common.cancel')}
+          </Button>
+          <Button icon={Truck} loading={saving} onClick={save}>
+            {t(isGM ? 'transfers.sendNow' : 'transfers.submit')}
+          </Button>
         </>
       }
     >
       <div className="space-y-4">
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label={t('transfers.from')} required>
-            <Select value={from} disabled={!isGM && !!home} onChange={(e) => { const v = e.target.value; setFrom(v); setProductId(''); if (to === v) setTo(branches.find((b) => b.id !== v)?.id ?? '') }}>
-              {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+            <Select
+              value={from}
+              disabled={!isGM && !!home}
+              onChange={(e) => {
+                const v = e.target.value
+                setFrom(v)
+                setProductId('')
+                if (to === v) setTo(branches.find((b) => b.id !== v)?.id ?? '')
+              }}
+            >
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
             </Select>
           </Field>
           <Field label={t('transfers.to')} required error={errors.to}>
             <Select value={to} onChange={(e) => setTo(e.target.value)} invalid={!!errors.to}>
-              {branches.filter((b) => b.id !== from).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+              {branches
+                .filter((b) => b.id !== from)
+                .map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
             </Select>
           </Field>
         </div>
-        <Field label={t('transfers.product')} required error={errors.product} hint={product ? `${t('transfers.available')}: ${num(available)} ${loc(L.unit(product.unitId)?.name).toLowerCase()}` : undefined}>
+        <Field
+          label={t('transfers.product')}
+          required
+          error={errors.product}
+          hint={
+            product
+              ? `${t('transfers.available')}: ${num(available)} ${loc(L.unit(product.unitId)?.name).toLowerCase()}` + (held > 0 ? ` · ${t('transfers.reserved', { n: num(held) })}` : '')
+              : undefined
+          }
+        >
           <SearchSelect
             value={productId}
             onChange={setProductId}
@@ -351,7 +418,7 @@ function NewTransferModal({ onClose }: { onClose: () => void }) {
           />
         </Field>
         <Field label={t('transfers.qty')} required error={errors.qty}>
-          <Input type="number" min={1} value={qty} onChange={(e) => setQty(e.target.value)} placeholder="0" invalid={!!errors.qty} className="tabular" />
+          <AmountInput decimals value={qty} onValueChange={setQty} placeholder="0" invalid={!!errors.qty} className="tabular" />
         </Field>
         <Field label={t('transfers.note')}>
           <Textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder={t('transfers.notePh')} className="min-h-[64px]" />

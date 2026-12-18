@@ -1,12 +1,12 @@
 import { useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ImagePlus, Save, Sparkles, Trash2 } from 'lucide-react'
+import { Check, ImagePlus, Plus, Save, Trash2, Warehouse, X } from 'lucide-react'
 import { toast } from '@/lib/alert'
 import { fieldErrors, toastError } from '@/lib/errors'
-import { Button, Field, Input, Select } from '@/components/ui/primitives'
+import { AmountInput, Button, Field, Input, Select } from '@/components/ui/primitives'
 import { Modal } from '@/components/ui/overlays'
 import { useData } from '@/store/data'
-import { useCurrentUser, useScopeBranch } from '@/store/session'
+import { useCurrentUser } from '@/store/session'
 import { loc } from '@/i18n'
 import type { Product } from '@/data/types'
 import { cn, tzs } from '@/lib/utils'
@@ -16,7 +16,6 @@ const DEFAULT_MIN_STOCK = 3
 
 type FormState = {
   name: string
-  sku: string
   categoryId: string
   unitId: string
   buyPrice: string
@@ -31,25 +30,28 @@ type FormState = {
 export function ProductFormModal({ product, onClose }: { product?: Product; onClose: () => void }) {
   const { t } = useTranslation()
   const user = useCurrentUser()!
-  const scope = useScopeBranch()
-  const products = useData((s) => s.products)
   const categories = useData((s) => s.categories)
   const units = useData((s) => s.units)
   const branches = useData((s) => s.branches)
+  // opening stock always goes into the main store, where products are registered
+  const mainStore = branches.find((b) => b.type === 'main')
+  const canStockMain = !!mainStore && (user.role === 'admin' || user.branchId === mainStore.id)
   const addProduct = useData((s) => s.addProduct)
+  const addUnit = useData((s) => s.addUnit)
+  const [newUnit, setNewUnit] = useState<string | null>(null) // the name being typed for a missing unit
+  const [savingUnit, setSavingUnit] = useState(false)
   const updateProduct = useData((s) => s.updateProduct)
   const fileRef = useRef<HTMLInputElement>(null)
 
   const [f, setF] = useState<FormState>(() => ({
     name: product?.name ?? '',
-    sku: product?.sku ?? '',
     categoryId: product?.categoryId ?? '',
     unitId: product?.unitId ?? units[0]?.id ?? '',
     buyPrice: product ? String(product.buyPrice) : '',
     sellPrice: product ? String(product.sellPrice) : '',
     minStock: product ? String(product.minStock) : String(DEFAULT_MIN_STOCK),
     image: product?.image ?? null,
-    initialBranch: scope ?? user.branchId ?? branches[0]?.id ?? '',
+    initialBranch: mainStore?.id ?? '',
     initialQty: '',
   }))
   const [errors, setErrors] = useState<Partial<Record<keyof FormState, string>>>({})
@@ -64,15 +66,27 @@ export function ProductFormModal({ product, onClose }: { product?: Product; onCl
   const margin = sell - buy
   const unitName = loc(units.find((u) => u.id === f.unitId)?.name)
 
-  const generateSku = () => {
-    const c = categories.find((x) => x.id === f.categoryId)
-    const prefix =
-      (c ? loc(c.name) : f.name || 'BDH')
-        .replace(/[^A-Za-z]/g, '')
-        .slice(0, 3)
-        .toUpperCase() || 'BDH'
-    const n = products.filter((p) => p.sku.startsWith(prefix)).length + 1
-    set('sku', `${prefix}-${String(n).padStart(3, '0')}`)
+  // add a unit that is missing from the list, then choose it
+  const saveUnit = async () => {
+    const name = (newUnit ?? '').trim()
+    if (!name) return
+    const same = units.find((u) => [u.name.sw, u.name.en].some((n) => n.toLowerCase() === name.toLowerCase()))
+    if (same) {
+      set('unitId', same.id)
+      setNewUnit(null)
+      return
+    }
+    setSavingUnit(true)
+    try {
+      const u = await addUnit({ name: { sw: name, en: name } })
+      set('unitId', u.id)
+      setNewUnit(null)
+      toast.success(t('product.unitAdded', { name }))
+    } catch (err) {
+      toastError(err)
+    } finally {
+      setSavingUnit(false)
+    }
   }
 
   const onImage = (file?: File) => {
@@ -87,8 +101,6 @@ export function ProductFormModal({ product, onClose }: { product?: Product; onCl
     e.preventDefault()
     const errs: typeof errors = {}
     if (!f.name.trim()) errs.name = t('validation.required')
-    if (!f.sku.trim()) errs.sku = t('validation.required')
-    else if (products.some((p) => p.sku.toLowerCase() === f.sku.trim().toLowerCase() && p.id !== product?.id)) errs.sku = t('validation.skuExists')
     if (!f.categoryId) errs.categoryId = t('validation.required')
     if (!f.unitId) errs.unitId = t('validation.required')
     if (!(buy > 0)) errs.buyPrice = t('validation.positive')
@@ -98,7 +110,7 @@ export function ProductFormModal({ product, onClose }: { product?: Product; onCl
 
     const data: Omit<Product, 'id' | 'createdAt'> = {
       name: f.name.trim(),
-      sku: f.sku.trim().toUpperCase(),
+      sku: product?.sku ?? '', // a new product gets its code from the server
       categoryId: f.categoryId,
       unitId: f.unitId,
       buyPrice: buy,
@@ -131,7 +143,7 @@ export function ProductFormModal({ product, onClose }: { product?: Product; onCl
       onClose={onClose}
       size="lg"
       title={product ? t('product.editTitle') : t('product.newTitle')}
-      subtitle={product ? product.sku : t('product.newSub')}
+      subtitle={product ? product.name : t('product.newSub')}
       footer={
         <>
           <Button type="button" variant="secondary" onClick={onClose}>
@@ -158,26 +170,45 @@ export function ProductFormModal({ product, onClose }: { product?: Product; onCl
           </Select>
         </Field>
 
-        <Field label={t('inventory.unit')} required error={errors.unitId}>
-          <Select value={f.unitId} onChange={(e) => set('unitId', e.target.value)} invalid={!!errors.unitId}>
-            <option value="">{t('product.choose')}</option>
-            {units.map((u) => (
-              <option key={u.id} value={u.id}>
-                {loc(u.name)}
-              </option>
-            ))}
-          </Select>
-        </Field>
-        <Field label={t('product.skuLabel')} required error={errors.sku} className="sm:col-span-2">
-          <div className="flex gap-2">
-            <Input value={f.sku} onChange={(e) => set('sku', e.target.value.toUpperCase())} placeholder={t('product.skuPh')} invalid={!!errors.sku} className="font-mono" />
-            <Button type="button" variant="secondary" icon={Sparkles} onClick={generateSku}>
-              {t('product.generate')}
-            </Button>
-          </div>
+        <Field label={t('inventory.unit')} required error={errors.unitId} hint={newUnit === null ? undefined : t('product.newUnitHint')}>
+          {newUnit === null ? (
+            <div className="flex gap-2">
+              <div className="min-w-0 flex-1">
+                <Select value={f.unitId} onChange={(e) => set('unitId', e.target.value)} invalid={!!errors.unitId}>
+                  <option value="">{t('product.choose')}</option>
+                  {units.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {loc(u.name)}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+              <Button type="button" variant="secondary" icon={Plus} className="w-10 shrink-0 px-0" onClick={() => setNewUnit('')} title={t('product.addUnit')} aria-label={t('product.addUnit')} />
+            </div>
+          ) : (
+            <div className="flex gap-2">
+              <Input
+                value={newUnit}
+                onChange={(e) => setNewUnit(e.target.value)}
+                placeholder={t('product.newUnitPh')}
+                autoFocus
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault()
+                    void saveUnit()
+                  } else if (e.key === 'Escape') {
+                    e.stopPropagation()
+                    setNewUnit(null)
+                  }
+                }}
+              />
+              <Button type="button" icon={Check} loading={savingUnit} onClick={() => void saveUnit()} title={t('common.save')} aria-label={t('common.save')} />
+              <Button type="button" variant="secondary" icon={X} onClick={() => setNewUnit(null)} title={t('common.cancel')} aria-label={t('common.cancel')} />
+            </div>
+          )}
         </Field>
         <Field label={t('inventory.buyPrice')} required error={errors.buyPrice}>
-          <Input type="number" min={0} value={f.buyPrice} onChange={(e) => set('buyPrice', e.target.value)} placeholder="0" suffix="TZS" invalid={!!errors.buyPrice} className="tabular" />
+          <AmountInput value={f.buyPrice} onValueChange={(v) => set('buyPrice', v)} placeholder="0" suffix="TZS" invalid={!!errors.buyPrice} className="tabular" />
         </Field>
         <Field
           label={t('inventory.sellPrice')}
@@ -185,7 +216,7 @@ export function ProductFormModal({ product, onClose }: { product?: Product; onCl
           error={errors.sellPrice}
           hint={sell > 0 && buy > 0 && sell < buy ? <span className="text-amber-700">{t('validation.sellBelowBuy')}</span> : undefined}
         >
-          <Input type="number" min={0} value={f.sellPrice} onChange={(e) => set('sellPrice', e.target.value)} placeholder="0" suffix="TZS" invalid={!!errors.sellPrice} className="tabular" />
+          <AmountInput value={f.sellPrice} onValueChange={(v) => set('sellPrice', v)} placeholder="0" suffix="TZS" invalid={!!errors.sellPrice} className="tabular" />
         </Field>
         {buy > 0 && sell > 0 && (
           <div className={cn('flex items-center justify-between rounded-xl px-4 py-3 text-sm sm:col-span-2', margin >= 0 ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-700')}>
@@ -196,19 +227,17 @@ export function ProductFormModal({ product, onClose }: { product?: Product; onCl
           </div>
         )}
 
-        {!product && branches.length > 0 && (
+        {!product && canStockMain && (
           <>
-            <Field label={t('product.initialBranch')} hint={t('common.optional')}>
-              <Select value={f.initialBranch} onChange={(e) => set('initialBranch', e.target.value)} disabled={!!scope}>
-                {branches.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name}
-                  </option>
-                ))}
-              </Select>
+            <Field label={t('product.initialBranch')}>
+              <div className="flex h-10 items-center gap-2 rounded-lg border border-line bg-slate-50 px-3 text-sm">
+                <Warehouse className="size-4 shrink-0 text-navy-700" />
+                <span className="font-semibold text-navy-900">{t('branches.mainStore')}</span>
+                <span className="truncate text-slate-600">– {mainStore!.name}</span>
+              </div>
             </Field>
             <Field label={t('product.initialStock')} hint={t('common.optional')}>
-              <Input type="number" min={0} value={f.initialQty} onChange={(e) => set('initialQty', e.target.value)} placeholder="0" suffix={unitName} className="tabular" />
+              <AmountInput decimals value={f.initialQty} onValueChange={(v) => set('initialQty', v)} placeholder="0" suffix={unitName} className="tabular" />
             </Field>
           </>
         )}

@@ -2,8 +2,9 @@ import { useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { Banknote, Mail, MapPin, Pencil, Phone, Plus, UserCheck, UserPlus, Users } from 'lucide-react'
+import { Contact as HdrContact } from 'lucide-react'
 import { toast } from '@/lib/alert'
-import { Button, Card, Field, Input, PageHeader, Select } from '@/components/ui/primitives'
+import { Button, Card, Field, Input, PageHeader, Select, CardHeader } from '@/components/ui/primitives'
 import { KpiCard } from '@/components/ui/KpiCard'
 import { DataTable, type Column } from '@/components/ui/DataTable'
 import { FilterSelect, SearchBox, Toolbar } from '@/components/ui/Toolbar'
@@ -148,6 +149,7 @@ export default function Customers() {
       </div>
 
       <Card>
+        <CardHeader tone="green" icon={HdrContact} title={t('nav.customers')} subtitle={t('reports.rowCount', { count: rows.length })} />
         <Toolbar>
           <SearchBox value={q} onChange={setQ} placeholder={t('customers.searchPh')} />
           {!scope && (

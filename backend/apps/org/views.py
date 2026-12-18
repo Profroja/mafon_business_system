@@ -4,7 +4,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.common.access import can_write
+from apps.common.access import can_manage_products, can_write
 from apps.common.viewsets import SafeDestroyMixin, ScopedViewSet
 from rest_framework.exceptions import PermissionDenied
 
@@ -48,6 +48,12 @@ class CategoryViewSet(_Reference):
 class UnitViewSet(_Reference):
     queryset = Unit.objects.all()
     serializer_class = UnitSerializer
+
+    def check_permissions(self, request):
+        # whoever adds products may add a missing unit from the product form; changing or deleting units stays in Settings
+        if request.method == 'POST' and request.user.is_authenticated and can_manage_products(request.user):
+            return
+        super().check_permissions(request)
 
 
 class CompanySettingsView(APIView):

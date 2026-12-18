@@ -1,7 +1,27 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import { useTranslation } from 'react-i18next'
-import { ArrowLeftRight, Bell, BookCheck, BookX, Boxes, Building2, CalendarDays, CheckCheck, ChevronDown, KeyRound, Languages, LogOut, Menu, PackageX, ReceiptText, Search, TriangleAlert, Users, Wallet } from 'lucide-react'
+import {
+  ArrowLeftRight,
+  Bell,
+  BookCheck,
+  BookX,
+  Boxes,
+  Building2,
+  CalendarDays,
+  CheckCheck,
+  ChevronDown,
+  KeyRound,
+  Languages,
+  LogOut,
+  Menu,
+  PackageX,
+  ReceiptText,
+  Search,
+  TriangleAlert,
+  Users,
+  Wallet,
+} from 'lucide-react'
 import { useData } from '@/store/data'
 import { companyWide, useCurrentUser, useSession } from '@/store/session'
 import { StoreTypeTag } from '@/components/domain'
@@ -75,7 +95,10 @@ export function Topbar({ onMenu, onLogout }: { onMenu: () => void; onLogout: () 
                     setBranchFilter(b.id)
                     setMenu(null)
                   }}
-                  className={cn('flex w-full cursor-pointer items-center justify-between rounded-lg px-3 py-2 text-left text-[13px] hover:bg-slate-50', branchFilter === b.id ? 'font-semibold text-navy-900' : 'text-slate-700')}
+                  className={cn(
+                    'flex w-full cursor-pointer items-center justify-between rounded-lg px-3 py-2 text-left text-[13px] hover:bg-slate-50',
+                    branchFilter === b.id ? 'font-semibold text-navy-900' : 'text-slate-700',
+                  )}
                 >
                   <span className="flex items-center gap-2">
                     {b.name}
@@ -161,7 +184,14 @@ export function Topbar({ onMenu, onLogout }: { onMenu: () => void; onLogout: () 
 }
 
 const notifIcon = { out: PackageX, low: TriangleAlert, transfer: ArrowLeftRight, expense: Wallet, closing: BookCheck, unclosed: BookX }
-const notifTint = { out: 'bg-red-50 text-red-600', low: 'bg-amber-50 text-amber-600', transfer: 'bg-sky-50 text-sky-600', expense: 'bg-violet-50 text-violet-600', closing: 'bg-emerald-50 text-emerald-600', unclosed: 'bg-red-50 text-red-600' }
+const notifTint = {
+  out: 'bg-red-50 text-red-600',
+  low: 'bg-amber-50 text-amber-600',
+  transfer: 'bg-sky-50 text-sky-600',
+  expense: 'bg-violet-50 text-violet-600',
+  closing: 'bg-emerald-50 text-emerald-600',
+  unclosed: 'bg-red-50 text-red-600',
+}
 
 function NotificationBell({ open, onToggle, onClose }: { open: boolean; onToggle: () => void; onClose: () => void }) {
   const { t } = useTranslation()
@@ -272,14 +302,16 @@ function GlobalSearch() {
         placeholder={t('search.placeholder')}
         className="h-9 w-full rounded-lg border border-transparent bg-slate-100/80 pr-3 pl-9 text-[13px] outline-none placeholder:text-slate-400 focus:border-navy-300 focus:bg-white focus:ring-4 focus:ring-navy-50 md:pr-14"
       />
-      <kbd className="pointer-events-none absolute top-1/2 right-2.5 hidden -translate-y-1/2 rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] font-medium text-slate-400 md:block">Ctrl K</kbd>
+      <kbd className="pointer-events-none absolute top-1/2 right-2.5 hidden -translate-y-1/2 rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] font-medium text-slate-400 md:block">
+        Ctrl K
+      </kbd>
       {open && results && (
         <div className="animate-pop-in absolute top-full left-0 z-40 mt-2 w-[min(92vw,440px)] overflow-hidden rounded-xl border border-line bg-white shadow-[var(--shadow-pop)]">
           {empty && <p className="px-4 py-8 text-center text-sm text-slate-500">{t('search.none', { q })}</p>}
           {!!results.products.length && (
             <Group title={t('nav.inventory')}>
               {results.products.map((p) => (
-                <Row key={p.id} icon={Boxes} onClick={() => go(`/inventory?q=${encodeURIComponent(p.sku)}`)} title={p.name} meta={`${p.sku} · ${tzs(p.sellPrice)}`} />
+                <Row key={p.id} icon={Boxes} onClick={() => go(`/inventory?q=${encodeURIComponent(p.name)}`)} title={p.name} meta={tzs(p.sellPrice)} />
               ))}
             </Group>
           )}

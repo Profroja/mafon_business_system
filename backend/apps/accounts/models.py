@@ -8,7 +8,7 @@ class Role(models.TextChoices):
     ADMIN = 'admin', 'Meneja Mkuu'
     ACCOUNTANT = 'accountant', 'Mhasibu'
     AUDITOR = 'auditor', 'Mkaguzi'
-    BRANCH_MANAGER = 'branch_manager', 'Meneja wa Tawi'
+    BRANCH_MANAGER = 'branch_manager', 'Supervisor'
     SALES = 'sales', 'Mhudumu wa Mauzo'
     STOREKEEPER = 'storekeeper', 'Msimamizi wa Stoo'
 
@@ -25,14 +25,15 @@ class User(AbstractUser):
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     name = models.CharField('full name', max_length=120)
-    email = models.EmailField(unique=True)
+    # optional, and several people may share one (e.g. a branch's email)
+    email = models.EmailField(blank=True)
     phone = models.CharField(max_length=30, blank=True)
     role = models.CharField(max_length=20, choices=Role.choices, default=Role.SALES)
     branch = models.ForeignKey('org.Branch', null=True, blank=True, on_delete=models.PROTECT, related_name='staff')
     # Custom page access (list of page keys); null = the role's default pages
     permissions = models.JSONField(null=True, blank=True)
 
-    REQUIRED_FIELDS = ['email', 'name']
+    REQUIRED_FIELDS = ['name']
     objects = UserManager()
 
     class Meta:
@@ -40,7 +41,7 @@ class User(AbstractUser):
 
     def save(self, *args, **kwargs):
         self.username = self.username.lower().strip()
-        self.email = self.email.lower().strip()
+        self.email = (self.email or '').lower().strip()
         super().save(*args, **kwargs)
 
     def __str__(self):

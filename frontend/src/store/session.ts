@@ -122,7 +122,8 @@ export const abilities = {
   /** Auditor sees everything but changes nothing */
   write: (r?: Role) => !!r && r !== 'auditor',
   approve: (r?: Role) => r === 'admin' || r === 'branch_manager' || r === 'accountant',
-  deleteExpense: (r?: Role) => r === 'admin' || r === 'branch_manager',
+  /** General Manager and Supervisors change or delete recorded sales and expenses (with a reason) */
+  editRecords: (r?: Role) => r === 'admin' || r === 'branch_manager',
   /** Only the accountant reviews the daily closing; the General Manager only oversees */
   verifyClosing: (r?: Role) => r === 'accountant',
   submitClosing: (r?: Role) => r === 'branch_manager' || r === 'sales',

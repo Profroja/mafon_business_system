@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Button, Field, Input, Select } from '@/components/ui/primitives'
+import { AmountInput, Button, Field, Input, Select } from '@/components/ui/primitives'
 import { Modal } from '@/components/ui/overlays'
 import { useLookups } from '@/components/domain'
 import { useData } from '@/store/data'
@@ -50,8 +50,12 @@ export function AddQuantityModal({ product, branchId: fixed, onClose }: { produc
       subtitle={fixed ? `${product.name} · ${L.branch(branchId)?.name ?? ''}` : product.name}
       footer={
         <>
-          <Button variant="secondary" onClick={onClose}>{t('common.cancel')}</Button>
-          <Button onClick={submit} loading={busy}>{t('stock.addQty')}</Button>
+          <Button variant="secondary" onClick={onClose}>
+            {t('common.cancel')}
+          </Button>
+          <Button onClick={submit} loading={busy}>
+            {t('stock.addQty')}
+          </Button>
         </>
       }
     >
@@ -76,14 +80,12 @@ export function AddQuantityModal({ product, branchId: fixed, onClose }: { produc
           ))}
         </div>
         <Field label={t('stock.qtyToAdd')} required error={error} hint={n > 0 ? t('stock.afterAdding', { initial: num(f.initial + n), remaining: num(f.remaining + n), unit }) : unit}>
-          <Input
-            type="number"
-            min={0}
-            step="any"
+          <AmountInput
+            decimals
             autoFocus
             value={qty}
-            onChange={(e) => {
-              setQty(e.target.value)
+            onValueChange={(v) => {
+              setQty(v)
               setError('')
             }}
             onKeyDown={(e) => e.key === 'Enter' && void submit()}

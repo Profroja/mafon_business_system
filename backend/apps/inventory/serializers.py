@@ -1,6 +1,6 @@
 from decimal import Decimal
 
-from django.db import transaction
+from django.db import models, transaction
 from django.utils import timezone
 from rest_framework import serializers
 
@@ -40,6 +40,14 @@ class InitialStockSerializer(serializers.Serializer):
     qty = serializers.DecimalField(min_value=0, **QTY)
 
 
+
+def next_product_code() -> str:
+    """P-0001, P-0002, ... skipping any code already taken."""
+    while True:
+        code = f'P-{Sequence.next("product"):04d}'
+        if not Product.objects.filter(sku=code).exists():
+            return code
+
 class ProductSerializer(serializers.ModelSerializer):
     category_id = serializers.PrimaryKeyRelatedField(source='category', queryset=Category.objects.all())
     unit_id = serializers.PrimaryKeyRelatedField(source='unit', queryset=Unit.objects.all())
@@ -50,9 +58,14 @@ class ProductSerializer(serializers.ModelSerializer):
         model = Product
         fields = ['id', 'sku', 'name', 'category_id', 'unit_id', 'buy_price', 'sell_price', 'min_stock', 'description', 'image', 'created_at', 'initial_stock']
         read_only_fields = ['id', 'created_at']
+        # the product code is not asked for on the form any more: the server gives one when it is left out
+        extra_kwargs = {'sku': {'required': False, 'allow_blank': True}}
 
     def validate_sku(self, value):
-        return value.strip().upper()
+        value = value.strip().upper()
+        if value and Product.objects.filter(sku=value).exclude(pk=getattr(self.instance, 'pk', None)).exists():
+            raise serializers.ValidationError('This code is already used by another product.', code='unique')
+        return value
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
@@ -64,6 +77,8 @@ class ProductSerializer(serializers.ModelSerializer):
         initial = validated_data.pop('initial_stock', None)
         user = self.context['request'].user
         with transaction.atomic():
+            if not validated_data.get('sku'):
+                validated_data['sku'] = next_product_code()
             product = super().create(validated_data)
             if initial and initial['qty'] > 0:
                 check_branch(user, initial['branch'])
@@ -72,6 +87,8 @@ class ProductSerializer(serializers.ModelSerializer):
 
     def update(self, instance, validated_data):
         validated_data.pop('initial_stock', None)
+        if not validated_data.get('sku'):
+            validated_data.pop('sku', None)  # keep the code it already has
         return super().update(instance, validated_data)
 
 
@@ -184,6 +201,11 @@ class TransferSerializer(serializers.ModelSerializer):
         user = self.context['request'].user
         if user.role not in ('admin',) and user.branch_id not in (attrs['from_branch'].pk, attrs['to_branch'].pk):
             raise serializers.ValidationError({'from_branch_id': 'A transfer must involve your branch.'})
+        # stock already asked for in transfers awaiting approval is spoken for
+        for it in attrs['items']:
+            free = free_to_transfer(it['product'], attrs['from_branch'])
+            if it['qty'] > free:
+                raise serializers.ValidationError({'qty': f'Only {free.normalize():f} available at the sending branch (the rest is in transfers awaiting approval).'}, code='exceeds_available')
         return attrs
 
     def create(self, validated_data):
@@ -197,6 +219,13 @@ class TransferSerializer(serializers.ModelSerializer):
             if user.role == 'admin':  # the General Manager's own transfer is approved and sent at once
                 _ship(tr, user)
         return tr
+
+
+def free_to_transfer(product, branch) -> Decimal:
+    """Stock at the branch less what transfers still waiting for approval already ask for."""
+    on_hand = StockLevel.objects.filter(product=product, branch=branch).values_list('qty', flat=True).first() or Decimal(0)
+    asked = TransferItem.objects.filter(product=product, transfer__from_branch=branch, transfer__status__in=('pending', 'approved')).aggregate(s=models.Sum('qty'))['s'] or Decimal(0)
+    return max(on_hand - asked, Decimal(0))
 
 
 def transfer_actions(tr: Transfer, user) -> list[str]:

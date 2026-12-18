@@ -27,6 +27,7 @@ export function Modal({
   children,
   footer,
   size = 'md',
+  centered = false,
 }: {
   open: boolean
   onClose: () => void
@@ -35,17 +36,20 @@ export function Modal({
   children: ReactNode
   footer?: ReactNode
   size?: 'sm' | 'md' | 'lg' | 'xl'
+  /** stay in the middle of the screen on phones too (instead of sliding up from the bottom) */
+  centered?: boolean
 }) {
   useEscape(open, onClose)
   if (!open) return null
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-end justify-center p-0 sm:items-center sm:p-4">
+    <div className={cn('fixed inset-0 z-50 flex justify-center', centered ? 'items-center p-3 sm:p-4' : 'items-end p-0 sm:items-center sm:p-4')}>
       <div className="animate-fade-in absolute inset-0 bg-slate-900/40 backdrop-blur-[2px]" onClick={onClose} />
       <div
         role="dialog"
         aria-modal="true"
         className={cn(
-          'animate-pop-in relative flex max-h-[92vh] w-full flex-col rounded-t-2xl bg-white shadow-[var(--shadow-pop)] sm:rounded-2xl',
+          'animate-pop-in relative flex max-h-[92vh] w-full flex-col bg-white shadow-[var(--shadow-pop)] sm:rounded-2xl',
+          centered ? 'rounded-2xl' : 'rounded-t-2xl',
           size === 'sm' ? 'sm:max-w-md' : size === 'md' ? 'sm:max-w-xl' : size === 'lg' ? 'sm:max-w-3xl' : 'sm:max-w-5xl',
         )}
       >

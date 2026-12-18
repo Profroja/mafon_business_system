@@ -30,3 +30,30 @@ class Sequence(models.Model):
 
     def __str__(self):
         return f'{self.key}={self.value}'
+
+
+class EditLog(BaseModel):
+    """Every change to a recorded sale or expense (edit or delete), who made it, when, and the reason given."""
+
+    class Kind(models.TextChoices):
+        SALE = 'sale'
+        EXPENSE = 'expense'
+
+    class Action(models.TextChoices):
+        EDIT = 'edit'
+        DELETE = 'delete'
+
+    kind = models.CharField(max_length=10, choices=Kind.choices)
+    record_id = models.UUIDField()
+    code = models.CharField(max_length=30)  # receipt number or expense code, kept after a delete
+    branch = models.ForeignKey('org.Branch', on_delete=models.PROTECT, related_name='+')
+    action = models.CharField(max_length=10, choices=Action.choices)
+    reason = models.TextField()
+    by = models.ForeignKey('accounts.User', on_delete=models.PROTECT, related_name='+')
+    # the record before and after the change (after is empty for a delete)
+    before = models.JSONField(default=dict)
+    after = models.JSONField(default=dict)
+
+    class Meta:
+        ordering = ['-created_at']
+        indexes = [models.Index(fields=['kind', 'record_id'])]

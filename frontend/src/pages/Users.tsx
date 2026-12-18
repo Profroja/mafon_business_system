@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Ban, Eye, EyeOff, KeyRound, Lock, LockOpen, Pencil, Plus, ShieldCheck, UserCheck, UserX, Users as UsersIcon } from 'lucide-react'
+import { Users as HdrUsers } from 'lucide-react'
 import { toast } from '@/lib/alert'
-import { Badge, Button, Card, Field, Input, PageHeader, Select } from '@/components/ui/primitives'
+import { Badge, Button, Card, Field, Input, PageHeader, Select, CardHeader } from '@/components/ui/primitives'
 import { KpiCard } from '@/components/ui/KpiCard'
 import { DataTable, type Column } from '@/components/ui/DataTable'
 import { FilterSelect, SearchBox, Toolbar } from '@/components/ui/Toolbar'
@@ -52,7 +53,6 @@ export default function Users() {
             {u.name}
             {u.id === me.id && <span className="ml-1.5 rounded bg-navy-50 px-1.5 py-0.5 text-[10.5px] font-semibold text-navy-700">{t('users.you')}</span>}
           </p>
-          <p className="text-xs text-slate-400">{u.email}</p>
           <p className="mt-0.5 text-xs font-medium text-navy-700 lg:hidden">{L.branch(u.branchId)?.name ?? t('users.allBranchesAccess')}</p>
         </div>
       ),
@@ -65,13 +65,28 @@ export default function Users() {
       render: (u) => (
         <div className="flex items-center gap-1.5">
           <RoleBadge role={u.role} />
-          {u.permissions && <span title={t('users.customAccess')} className="grid size-5 place-items-center rounded-full bg-amber-100 text-amber-700"><KeyRound className="size-3" /></span>}
+          {u.permissions && (
+            <span title={t('users.customAccess')} className="grid size-5 place-items-center rounded-full bg-amber-100 text-amber-700">
+              <KeyRound className="size-3" />
+            </span>
+          )}
         </div>
       ),
       sortValue: (u) => u.role,
     },
-    { key: 'branch', header: t('users.branch'), render: (u) => L.branch(u.branchId)?.name ?? <span className="text-slate-400">{t('users.allBranchesAccess')}</span>, sortValue: (u) => L.branch(u.branchId)?.name ?? '0', hideBelow: 'lg' },
-    { key: 'status', header: t('users.status'), render: (u) => <Badge tone={u.status === 'active' ? 'green' : 'red'}>{t(u.status === 'active' ? 'users.activeS' : 'users.blockedS')}</Badge>, sortValue: (u) => u.status },
+    {
+      key: 'branch',
+      header: t('users.branch'),
+      render: (u) => L.branch(u.branchId)?.name ?? <span className="text-slate-400">{t('users.allBranchesAccess')}</span>,
+      sortValue: (u) => L.branch(u.branchId)?.name ?? '0',
+      hideBelow: 'lg',
+    },
+    {
+      key: 'status',
+      header: t('users.status'),
+      render: (u) => <Badge tone={u.status === 'active' ? 'green' : 'red'}>{t(u.status === 'active' ? 'users.activeS' : 'users.blockedS')}</Badge>,
+      sortValue: (u) => u.status,
+    },
     { key: 'added', header: t('users.added'), render: (u) => fmtDate(u.createdAt), sortValue: (u) => u.createdAt, hideBelow: '2xl' },
     { key: 'login', header: t('users.lastLogin'), render: (u) => (u.lastLogin ? timeAgo(u.lastLogin) : t('users.never')), sortValue: (u) => u.lastLogin ?? '', hideBelow: '2xl' },
     {
@@ -93,8 +108,16 @@ export default function Users() {
           ) : (
             <span className="w-28" />
           )}
-          <IconBtn title={t('users.edit')} onClick={() => setEditing(u)}><Pencil className="size-4" /></IconBtn>
-          {u.role !== 'admin' ? <IconBtn title={t('users.permissions')} onClick={() => setPerms(u)}><KeyRound className="size-4" /></IconBtn> : <span className="size-8" />}
+          <IconBtn title={t('users.edit')} onClick={() => setEditing(u)}>
+            <Pencil className="size-4" />
+          </IconBtn>
+          {u.role !== 'admin' ? (
+            <IconBtn title={t('users.permissions')} onClick={() => setPerms(u)}>
+              <KeyRound className="size-4" />
+            </IconBtn>
+          ) : (
+            <span className="size-8" />
+          )}
         </div>
       ),
     },
@@ -105,7 +128,11 @@ export default function Users() {
       <PageHeader
         title={t('users.title')}
         subtitle={t('users.subtitle')}
-        actions={<Button icon={Plus} onClick={() => setEditing('new')}>{t('users.new')}</Button>}
+        actions={
+          <Button icon={Plus} onClick={() => setEditing('new')}>
+            {t('users.new')}
+          </Button>
+        }
       />
 
       <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-3">
@@ -115,19 +142,26 @@ export default function Users() {
       </div>
 
       <Card>
+        <CardHeader tone="violet" icon={HdrUsers} title={t('nav.users')} subtitle={t('reports.rowCount', { count: rows.length })} />
         <Toolbar>
           <SearchBox value={q} onChange={setQ} placeholder={t('users.searchPh')} />
           <FilterSelect value={role} onChange={setRole}>
-            <option value="all">{t('users.role')}: {t('common.all')}</option>
+            <option value="all">
+              {t('users.role')}: {t('common.all')}
+            </option>
             {ROLES.map((r) => (
-              <option key={r} value={r}>{t(`roles.${r}`)}</option>
+              <option key={r} value={r}>
+                {t(`roles.${r}`)}
+              </option>
             ))}
           </FilterSelect>
           <FilterSelect value={branch} onChange={setBranch}>
             <option value="all">{t('common.allBranches')}</option>
             <option value="none">{t('users.noBranch')}</option>
             {branches.map((b) => (
-              <option key={b.id} value={b.id}>{b.name}</option>
+              <option key={b.id} value={b.id}>
+                {b.name}
+              </option>
             ))}
           </FilterSelect>
         </Toolbar>
@@ -157,7 +191,11 @@ export default function Users() {
 
 function IconBtn({ children, title, onClick, danger }: { children: React.ReactNode; title: string; onClick: () => void; danger?: boolean }) {
   return (
-    <button title={title} onClick={onClick} className={cn('grid size-8 cursor-pointer place-items-center rounded-lg text-slate-400 transition', danger ? 'hover:bg-red-50 hover:text-red-600' : 'hover:bg-slate-100 hover:text-slate-800')}>
+    <button
+      title={title}
+      onClick={onClick}
+      className={cn('grid size-8 cursor-pointer place-items-center rounded-lg text-slate-400 transition', danger ? 'hover:bg-red-50 hover:text-red-600' : 'hover:bg-slate-100 hover:text-slate-800')}
+    >
       {children}
     </button>
   )
@@ -190,7 +228,7 @@ function UserModal({ user, onClose }: { user: User | null; onClose: () => void }
     if (!f.name.trim()) e.name = t('validation.required')
     if (!/^[a-z0-9._]{3,}$/.test(f.username)) e.username = t('users.usernameRule')
     else if (users.some((u) => u.username === f.username && u.id !== user?.id)) e.username = t('users.usernameTaken')
-    if (!/^\S+@\S+\.\S+$/.test(f.email)) e.email = t('validation.invalidEmail')
+    if (f.email.trim() && !/^\S+@\S+\.\S+$/.test(f.email.trim())) e.email = t('validation.invalidEmail')
     if (!wide && !f.branchId) e.branchId = t('users.needBranch')
     if (!user && !f.password) e.password = t('validation.required')
     else if (f.password && f.password.length < 8) e.password = t('users.passwordRule')
@@ -221,8 +259,12 @@ function UserModal({ user, onClose }: { user: User | null; onClose: () => void }
       subtitle={user?.email}
       footer={
         <>
-          <Button variant="secondary" onClick={onClose}>{t('common.cancel')}</Button>
-          <Button onClick={submit} loading={busy}>{t('common.save')}</Button>
+          <Button variant="secondary" onClick={onClose}>
+            {t('common.cancel')}
+          </Button>
+          <Button onClick={submit} loading={busy}>
+            {t('common.save')}
+          </Button>
         </>
       }
     >
@@ -233,7 +275,7 @@ function UserModal({ user, onClose }: { user: User | null; onClose: () => void }
         <Field label={t('users.username')} required error={errors.username}>
           <Input value={f.username} onChange={(e) => setF({ ...f, username: e.target.value.toLowerCase().replace(/\s/g, '') })} invalid={!!errors.username} className="font-mono" />
         </Field>
-        <Field label={t('common.email')} required error={errors.email}>
+        <Field label={t('common.email')} hint={t('common.optional')} error={errors.email}>
           <Input type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} invalid={!!errors.email} />
         </Field>
         <Field label={t('common.phone')}>
@@ -242,7 +284,9 @@ function UserModal({ user, onClose }: { user: User | null; onClose: () => void }
         <Field label={t('users.role')} required hint={t('users.roleHint')}>
           <Select value={f.role} onChange={(e) => setF({ ...f, role: e.target.value as Role })}>
             {ROLES.map((r) => (
-              <option key={r} value={r}>{t(`roles.${r}`)}</option>
+              <option key={r} value={r}>
+                {t(`roles.${r}`)}
+              </option>
             ))}
           </Select>
         </Field>
@@ -255,13 +299,23 @@ function UserModal({ user, onClose }: { user: User | null; onClose: () => void }
           ) : (
             <Select value={f.branchId} onChange={(e) => setF({ ...f, branchId: e.target.value })} invalid={!!errors.branchId}>
               {!branches.length && <option value="">{t('users.noBranchesYet')}</option>}
-              {branches.map((b) => (
-                <option key={b.id} value={b.id}>{b.name}</option>
-              ))}
+              {[...branches]
+                .sort((a, b) => (a.type === 'main' ? -1 : b.type === 'main' ? 1 : a.name.localeCompare(b.name)))
+                .map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name} — {b.type === 'main' ? t('branches.mainStore') : t('branches.typeBranch')}
+                  </option>
+                ))}
             </Select>
           )}
         </Field>
-        <Field label={user ? t('users.newPassword') : t('users.password')} required={!user} error={errors.password} hint={user ? t('users.newPasswordHint') : t('users.passwordHint')} className="sm:col-span-2">
+        <Field
+          label={user ? t('users.newPassword') : t('users.password')}
+          required={!user}
+          error={errors.password}
+          hint={user ? t('users.newPasswordHint') : t('users.passwordHint')}
+          className="sm:col-span-2"
+        >
           <div className="relative">
             <Input
               type={showPw ? 'text' : 'password'}
@@ -272,7 +326,12 @@ function UserModal({ user, onClose }: { user: User | null; onClose: () => void }
               icon={Lock}
               className="pr-10"
             />
-            <button type="button" onClick={() => setShowPw(!showPw)} aria-label={t(showPw ? 'auth.hidePassword' : 'auth.showPassword')} className="absolute top-1/2 right-2 grid size-7 -translate-y-1/2 cursor-pointer place-items-center rounded-md text-slate-400 hover:text-slate-700">
+            <button
+              type="button"
+              onClick={() => setShowPw(!showPw)}
+              aria-label={t(showPw ? 'auth.hidePassword' : 'auth.showPassword')}
+              className="absolute top-1/2 right-2 grid size-7 -translate-y-1/2 cursor-pointer place-items-center rounded-md text-slate-400 hover:text-slate-700"
+            >
               {showPw ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
             </button>
           </div>
@@ -299,8 +358,12 @@ function PermissionsModal({ user, onClose }: { user: User; onClose: () => void }
       subtitle={`${user.name} · ${t(`roles.${user.role}`)}`}
       footer={
         <>
-          <Button variant="ghost" className="mr-auto" disabled={isDefault} onClick={() => setSelected(defaults)}>{t('users.resetToRole')}</Button>
-          <Button variant="secondary" onClick={onClose}>{t('common.cancel')}</Button>
+          <Button variant="ghost" className="mr-auto" disabled={isDefault} onClick={() => setSelected(defaults)}>
+            {t('users.resetToRole')}
+          </Button>
+          <Button variant="secondary" onClick={onClose}>
+            {t('common.cancel')}
+          </Button>
           <Button
             loading={busy}
             onClick={async () => {

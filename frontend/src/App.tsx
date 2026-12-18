@@ -1,11 +1,10 @@
 import { lazy, Suspense, type ReactNode } from 'react'
-import { createBrowserRouter, RouterProvider } from 'react-router'
+import { createBrowserRouter, Navigate, RouterProvider } from 'react-router'
 import { Loader2 } from 'lucide-react'
 import { AppLayout, RequireAccess } from './components/layout/AppLayout'
 import Login from './pages/Login'
 import type { NavKey } from './store/session'
 
-const DailySales = lazy(() => import('./pages/DailySales'))
 const Dashboard = lazy(() => import('./pages/Dashboard'))
 const Inventory = lazy(() => import('./pages/Inventory'))
 const Pos = lazy(() => import('./pages/Pos'))
@@ -43,7 +42,7 @@ const router = createBrowserRouter([
       { path: 'sales', element: page('sales', <SalesHistory />) },
       { path: 'inventory', element: page('inventory', <Inventory />) },
       { path: 'transfers', element: page('transfers', <Transfers />) },
-      { path: 'daily-sales', element: page('dailySales', <DailySales />) },
+      { path: 'daily-sales', element: <Navigate to="/" replace /> },
       { path: 'daily-closing', element: page('closing', <DailyClosing />) },
       { path: 'cash-flow', element: page('cashflow', <CashFlow />) },
       { path: 'expenses', element: page('expenses', <Expenses />) },

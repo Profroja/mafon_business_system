@@ -1,16 +1,19 @@
 import { useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { useTranslation } from 'react-i18next'
-import { Banknote, CheckCircle2, ReceiptText, TrendingUp, XCircle } from 'lucide-react'
+import { Banknote, CheckCircle2, Pencil, ReceiptText, Trash2, TrendingUp, XCircle } from 'lucide-react'
+import { ReceiptText as HdrReceiptText } from 'lucide-react'
 import { toast } from '@/lib/alert'
-import { Button, Card, PageHeader } from '@/components/ui/primitives'
+import { Button, Card, PageHeader, CardHeader } from '@/components/ui/primitives'
 import { KpiCard } from '@/components/ui/KpiCard'
-import { DataTable, type Column } from '@/components/ui/DataTable'
+import { DataTable, TwoLine, type Column } from '@/components/ui/DataTable'
 import { FilterSelect, SearchBox, Toolbar } from '@/components/ui/Toolbar'
 import { DateRangeFilter, defaultRange, rangeBounds, type RangeValue } from '@/components/ui/DateRange'
 import { ConfirmDialog, Drawer } from '@/components/ui/overlays'
 import { PaymentLabel, SaleStatusBadge, useLookups } from '@/components/domain'
 import { ReceiptView } from './Pos'
+import { EditSaleModal } from '@/components/EditSaleModal'
+import { EditHistory, EditLogPanel, ReasonDialog } from '@/components/EditLog'
 import { useData } from '@/store/data'
 import { abilities, useCurrentUser, useScopeBranch } from '@/store/session'
 import { inRange } from '@/lib/analytics'
@@ -29,6 +32,10 @@ export default function SalesHistory() {
   const allSales = useData((s) => s.sales)
   const branches = useData((s) => s.branches)
   const setSaleStatus = useData((s) => s.setSaleStatus)
+  const deleteSale = useData((s) => s.deleteSale)
+  const editLogs = useData((s) => s.editLogs)
+  const closings = useData((s) => s.closings)
+  const canEdit = abilities.editRecords(user.role)
 
   const initialQ = params.get('q') ?? ''
   const [q, setQ] = useState(initialQ)
@@ -37,7 +44,7 @@ export default function SalesHistory() {
   const [pay, setPay] = useState('all')
   const [status, setStatus] = useState('all')
   const [selected, setSelected] = useState<Sale | null>(null)
-  const [action, setAction] = useState<'cancel' | 'complete' | null>(null)
+  const [action, setAction] = useState<'complete' | 'edit' | 'delete' | null>(null)
 
   const filtered = useMemo(() => {
     const bounds = rangeBounds(range)
@@ -66,7 +73,7 @@ export default function SalesHistory() {
   const columns: Column<Sale>[] = [
     {
       key: 'receipt',
-      header: t('sales.receiptNo'),
+      header: <TwoLine text={t('sales.receiptNo')} />,
       render: (s) => <span className="font-medium text-slate-900">{s.receiptNo}</span>,
       sortValue: (s) => s.receiptNo,
     },
@@ -74,7 +81,7 @@ export default function SalesHistory() {
       key: 'products',
       header: t('sales.productsCol'),
       render: (s) => (
-        <span className="block max-w-52 truncate text-slate-700" title={itemsText(s)}>
+        <span className="line-clamp-3 max-w-44 min-w-32 whitespace-normal text-slate-700" title={itemsText(s)}>
           {itemsText(s)}
         </span>
       ),
@@ -96,13 +103,14 @@ export default function SalesHistory() {
       header: t('sales.customer'),
       render: (s) => L.customer(s.customerId)?.name ?? <span className="text-slate-400">{t('sales.walkIn')}</span>,
       sortValue: (s) => L.customer(s.customerId)?.name ?? '',
+      className: 'min-w-24 whitespace-normal',
     },
     { key: 'seller', header: t('sales.seller'), render: (s) => L.user(s.sellerId)?.name, hideBelow: 'wide' },
     ...(!scope
       ? [{ key: 'branch', header: t('common.branch'), render: (s: Sale) => L.branch(s.branchId)?.name, sortValue: (s: Sale) => L.branch(s.branchId)?.name ?? '', hideBelow: 'md' as const }]
       : []),
-    { key: 'total', header: t('sales.totalSales'), render: (s) => <span className="font-semibold text-slate-900">{tzs(s.total)}</span>, sortValue: (s) => s.total, align: 'right' },
-    { key: 'pay', header: t('sales.paymentMethod'), render: (s) => <PaymentLabel method={s.paymentMethod} />, sortValue: (s) => s.paymentMethod, hideBelow: '2xl' },
+    { key: 'total', header: <TwoLine text={t('sales.totalSales')} />, render: (s) => <span className="font-semibold text-slate-900">{tzs(s.total)}</span>, sortValue: (s) => s.total, align: 'right' },
+    { key: 'pay', header: <TwoLine text={t('sales.paymentMethod')} />, render: (s) => <PaymentLabel method={s.paymentMethod} />, sortValue: (s) => s.paymentMethod, hideBelow: 'sm' },
     { key: 'status', header: t('common.status'), render: (s) => <SaleStatusBadge status={s.status} />, sortValue: (s) => s.status },
   ]
 
@@ -161,6 +169,11 @@ export default function SalesHistory() {
     }
   }
 
+  const saleLogs = useMemo(() => {
+    const bounds = rangeBounds(range)
+    const b = scope ?? (branch === 'all' ? null : branch)
+    return editLogs.filter((l) => l.kind === 'sale' && (!b || l.branchId === b) && (!bounds || inRange(l.createdAt, bounds)))
+  }, [editLogs, range, branch, scope])
   const live = selected ? (allSales.find((s) => s.id === selected.id) ?? selected) : null
 
   return (
@@ -181,6 +194,7 @@ export default function SalesHistory() {
       </div>
 
       <Card>
+        <CardHeader tone="blue" icon={HdrReceiptText} title={t('nav.sales')} subtitle={t('reports.rowCount', { count: filtered.length })} />
         <Toolbar>
           <SearchBox value={q} onChange={setQ} placeholder={`${t('sales.receiptNo')}, ${t('sales.productsCol').toLowerCase()}, ${t('sales.customer').toLowerCase()}…`} />
           <DateRangeFilter value={range} onChange={setRange} withAll />
@@ -211,8 +225,10 @@ export default function SalesHistory() {
             <option value="cancelled">{t('saleStatus.cancelled')}</option>
           </FilterSelect>
         </Toolbar>
-        <DataTable serial rows={filtered} columns={columns} rowKey={(s) => s.id} onRowClick={setSelected} pageSize={12} />
+        <DataTable serial compact rows={filtered} columns={columns} rowKey={(s) => s.id} onRowClick={setSelected} pageSize={12} />
       </Card>
+
+      {user.role !== 'sales' && <EditLogPanel title={t('edits.logSales')} logs={saleLogs} showBranch={!scope && branch === 'all'} />}
 
       {live && (
         <Drawer
@@ -222,10 +238,15 @@ export default function SalesHistory() {
           subtitle={`${live.receiptNo} · ${fmtDateTime(live.date)}`}
           footer={
             <>
-              {live.status === 'completed' && abilities.approve(user.role) && (
-                <Button variant="ghost" icon={XCircle} className="text-red-600 hover:bg-red-50 hover:text-red-700" onClick={() => setAction('cancel')}>
-                  {t('sales.cancelSale')}
-                </Button>
+              {live.status === 'completed' && canEdit && (
+                <>
+                  <Button variant="ghost" icon={Trash2} className="text-red-600 hover:bg-red-50 hover:text-red-700" onClick={() => setAction('delete')}>
+                    {t('edits.delete')}
+                  </Button>
+                  <Button icon={Pencil} onClick={() => setAction('edit')}>
+                    {t('edits.edit')}
+                  </Button>
+                </>
               )}
               {live.status === 'draft' && (
                 <Button variant="success" icon={CheckCircle2} onClick={() => setAction('complete')}>
@@ -240,25 +261,35 @@ export default function SalesHistory() {
             <PaymentLabel method={live.paymentMethod} />
           </div>
           <ReceiptView sale={live} />
+          <EditHistory logs={editLogs.filter((l) => l.kind === 'sale' && l.recordId === live.id)} />
         </Drawer>
       )}
 
       {live && (
         <ConfirmDialog
-          open={action !== null}
+          open={action === 'complete'}
           onClose={() => setAction(null)}
-          tone={action === 'cancel' ? 'danger' : 'success'}
-          title={action === 'cancel' ? t('sales.cancelTitle') : t('sales.completeTitle')}
-          message={action === 'cancel' ? t('sales.cancelText', { receipt: live.receiptNo }) : t('sales.completeText', { total: tzs(live.total), method: t(`payment.${live.paymentMethod}`) })}
-          confirmLabel={action === 'cancel' ? t('sales.cancelSale') : t('sales.complete')}
+          tone="success"
+          title={t('sales.completeTitle')}
+          message={t('sales.completeText', { total: tzs(live.total), method: t(`payment.${live.paymentMethod}`) })}
+          confirmLabel={t('sales.complete')}
           onConfirm={async () => {
-            if (action === 'cancel') {
-              await setSaleStatus(live.id, 'cancelled')
-              toast.success(t('sales.cancelled', { receipt: live.receiptNo }))
-            } else {
-              await setSaleStatus(live.id, 'completed')
-              toast.success(t('sales.completed', { receipt: live.receiptNo }))
-            }
+            await setSaleStatus(live.id, 'completed')
+            toast.success(t('sales.completed', { receipt: live.receiptNo }))
+          }}
+        />
+      )}
+      {live && action === 'edit' && <EditSaleModal sale={live} onClose={() => setAction(null)} />}
+      {live && action === 'delete' && (
+        <ReasonDialog
+          title={t('edits.deleteSaleTitle', { receipt: live.receiptNo })}
+          message={t('edits.deleteSaleText')}
+          note={closings.some((c) => c.branchId === live.branchId && c.day === isoDay(new Date(live.date))) ? t('edits.closedDayNote') : undefined}
+          confirmLabel={t('edits.delete')}
+          onClose={() => setAction(null)}
+          onConfirm={async (reason) => {
+            await deleteSale(live.id, reason)
+            toast.success(t('edits.saleDeleted', { receipt: live.receiptNo }))
           }}
         />
       )}

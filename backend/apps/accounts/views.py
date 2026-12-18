@@ -1,7 +1,6 @@
 from django.contrib.auth import login, logout, update_session_auth_hash
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.db.models import Q
 from django.middleware.csrf import get_token
 from django.views.decorators.csrf import csrf_protect, ensure_csrf_cookie
 from django.utils.decorators import method_decorator
@@ -36,8 +35,12 @@ class LoginView(APIView):
         s = LoginSerializer(data=request.data)
         s.is_valid(raise_exception=True)
         ident = s.validated_data['username'].strip().lower()
-        user = User.objects.filter(Q(username=ident) | Q(email=ident)).first()
-        if user is None or not user.check_password(s.validated_data['password']):
+        password = s.validated_data['password']
+        # the username first; otherwise an email, which several accounts may share: the one whose password matches
+        user = User.objects.filter(username=ident).first()
+        if user is None and '@' in ident:
+            user = next((u for u in User.objects.filter(email=ident) if u.check_password(password)), None)
+        if user is None or not user.check_password(password):
             raise BusinessError('Incorrect username or password.', code='invalid_credentials', status_code=status.HTTP_400_BAD_REQUEST)
         if not user.is_active:
             raise BusinessError('This account has been blocked.', code='blocked', status_code=status.HTTP_403_FORBIDDEN)

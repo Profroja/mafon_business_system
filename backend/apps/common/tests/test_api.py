@@ -76,12 +76,12 @@ class PermissionTests(Base):
     def test_auditor_read_only(self):
         c = self.client_for(self.aud)
         self.assertEqual(c.get('/api/sales').status_code, 200)
-        r = c.post('/api/expenses', {'date': '2026-01-01T10:00:00Z', 'purpose': 'Taka collection', 'amount': 10000, 'branchId': str(self.b1.pk), 'payee': 'X'}, format='json')
+        r = c.post('/api/expenses', {'paidFrom': 'takings', 'date': '2026-01-01T10:00:00Z', 'purpose': 'Taka collection', 'amount': 10000, 'branchId': str(self.b1.pk), 'payee': 'X'}, format='json')
         self.assertEqual(r.status_code, 403)
 
     def test_accountant_writes_finance_only(self):
         c = self.client_for(self.acc)
-        r = c.post('/api/expenses', {'date': '2026-01-01T10:00:00Z', 'purpose': 'Taka collection', 'amount': 10000, 'branchId': str(self.b1.pk), 'payee': 'X'}, format='json')
+        r = c.post('/api/expenses', {'paidFrom': 'takings', 'date': '2026-01-01T10:00:00Z', 'purpose': 'Taka collection', 'amount': 10000, 'branchId': str(self.b1.pk), 'payee': 'X'}, format='json')
         self.assertEqual(r.status_code, 201, r.content)
         r = c.post('/api/transfers', {'fromBranchId': str(self.main.pk), 'toBranchId': str(self.b1.pk), 'items': [{'productId': str(self.prod.pk), 'qty': 1}]}, format='json')
         self.assertEqual(r.status_code, 403)
@@ -89,13 +89,13 @@ class PermissionTests(Base):
     def test_sales_records_expense_pending_until_manager_approves(self):
         now = timezone.now().isoformat()
         c = self.client_for(self.sales1)
-        r = c.post('/api/expenses', {'date': now, 'purpose': '  Fuel  for delivery ', 'amount': 15000, 'branchId': str(self.b1.pk), 'payee': 'Puma'}, format='json')
+        r = c.post('/api/expenses', {'paidFrom': 'takings', 'date': now, 'purpose': '  Fuel  for delivery ', 'amount': 15000, 'branchId': str(self.b1.pk), 'payee': 'Puma'}, format='json')
         self.assertEqual(r.status_code, 201, r.content)
         e = r.json()
         self.assertEqual((e['status'], e['purpose']), ('pending', 'Fuel for delivery'))
         # sales cannot approve, nor record for another branch
         self.assertEqual(c.post(f"/api/expenses/{e['id']}/status", {'status': 'approved'}, format='json').status_code, 403)
-        self.assertEqual(c.post('/api/expenses', {'date': now, 'purpose': 'Fuel', 'amount': 1, 'branchId': str(self.b2.pk), 'payee': 'X'}, format='json').status_code, 403)
+        self.assertEqual(c.post('/api/expenses', {'paidFrom': 'takings', 'date': now, 'purpose': 'Fuel', 'amount': 1, 'branchId': str(self.b2.pk), 'payee': 'X'}, format='json').status_code, 403)
         # the branch manager approves it
         r = self.client_for(self.mgr1).post(f"/api/expenses/{e['id']}/status", {'status': 'approved'}, format='json')
         self.assertEqual(r.json()['status'], 'approved')
@@ -103,11 +103,11 @@ class PermissionTests(Base):
     def test_manager_expense_approved_at_once_and_payee_optional(self):
         now = timezone.now().isoformat()
         for user in (self.mgr1, self.admin, self.acc):
-            r = self.client_for(user).post('/api/expenses', {'date': now, 'purpose': 'Taka collection', 'amount': 5000, 'branchId': str(self.b1.pk)}, format='json')
+            r = self.client_for(user).post('/api/expenses', {'paidFrom': 'takings', 'date': now, 'purpose': 'Taka collection', 'amount': 5000, 'branchId': str(self.b1.pk)}, format='json')
             self.assertEqual(r.status_code, 201, r.content)
             self.assertEqual((r.json()['status'], r.json()['payee']), ('approved', ''))
         # sales still waits for approval, also without a payee
-        r = self.client_for(self.sales1).post('/api/expenses', {'date': now, 'purpose': 'Fuel', 'amount': 5000, 'branchId': str(self.b1.pk)}, format='json')
+        r = self.client_for(self.sales1).post('/api/expenses', {'paidFrom': 'takings', 'date': now, 'purpose': 'Fuel', 'amount': 5000, 'branchId': str(self.b1.pk)}, format='json')
         self.assertEqual(r.json()['status'], 'pending')
 
     def test_general_manager_only_oversees(self):
@@ -128,27 +128,28 @@ class PermissionTests(Base):
 
     def test_managers_delete_expenses(self):
         now = timezone.now().isoformat()
-        mk = lambda u: self.client_for(u).post('/api/expenses', {'date': now, 'purpose': 'Fuel', 'amount': 5000, 'branchId': str(self.b1.pk), 'payee': 'Puma'}, format='json').json()
+        mk = lambda u: self.client_for(u).post('/api/expenses', {'paidFrom': 'takings', 'date': now, 'purpose': 'Fuel', 'amount': 5000, 'branchId': str(self.b1.pk), 'payee': 'Puma'}, format='json').json()
         e1, e2 = mk(self.sales1), mk(self.sales1)
+        rm = lambda u, e: self.client_for(u).post(f"/api/expenses/{e['id']}/delete", {'reason': 'Imerudiwa'}, format='json')
         # sales, accountant and auditor cannot delete
         for u in (self.sales1, self.acc, self.aud):
-            self.assertEqual(self.client_for(u).delete(f"/api/expenses/{e1['id']}").status_code, 403, u.role)
+            self.assertEqual(rm(u, e1).status_code, 403, u.role)
         # a manager of another branch cannot even see it
-        self.assertEqual(self.client_for(self.mgr2).delete(f"/api/expenses/{e1['id']}").status_code, 404)
-        self.assertEqual(self.client_for(self.mgr1).delete(f"/api/expenses/{e1['id']}").status_code, 204)
-        self.assertEqual(self.client_for(self.admin).delete(f"/api/expenses/{e2['id']}").status_code, 204)
-        from apps.finance.models import Expense
+        self.assertEqual(rm(self.mgr2, e1).status_code, 404)
+        self.assertEqual(rm(self.mgr1, e1).status_code, 204)
+        self.assertEqual(rm(self.admin, e2).status_code, 204)
+        from apps.finance.models import DailyClosing, Expense
         self.assertFalse(Expense.objects.exists())
-        # once the day is closed, its expenses are locked
+        # even after the day is closed it can be deleted (with a reason), and the closing is brought up to date
         e3 = mk(self.mgr1)
-        self.client_for(self.mgr1).post(f"/api/expenses/{e3['id']}/status", {'status': 'approved'}, format='json')
         r = self.client_for(self.mgr1).post('/api/closings', {'branchId': str(self.b1.pk), 'day': timezone.localdate().isoformat()}, format='json')
         self.assertEqual(r.status_code, 201, r.content)
-        r = self.client_for(self.admin).delete(f"/api/expenses/{e3['id']}")
-        self.assertEqual((r.status_code, r.json()['code']), (400, 'day_closed'))
+        self.assertEqual(r.json()['expenseTotal'], 5000)
+        self.assertEqual(rm(self.admin, e3).status_code, 204)
+        self.assertEqual(DailyClosing.objects.get().expense_total, 0)
 
     def test_expense_purpose_required(self):
-        r = self.client_for(self.mgr1).post('/api/expenses', {'date': timezone.now().isoformat(), 'purpose': ' ', 'amount': 100, 'branchId': str(self.b1.pk), 'payee': 'X'}, format='json')
+        r = self.client_for(self.mgr1).post('/api/expenses', {'paidFrom': 'takings', 'date': timezone.now().isoformat(), 'purpose': ' ', 'amount': 100, 'branchId': str(self.b1.pk), 'payee': 'X'}, format='json')
         self.assertEqual(r.status_code, 400)
         self.assertIn('purpose', r.content.decode())
 
@@ -208,8 +209,8 @@ class StockFlowTests(Base):
 
     def test_cancel_returns_stock(self):
         sale = self.client_for(self.sales1).post('/api/sales', {'items': [{'productId': str(self.prod.pk), 'qty': 2, 'price': 28000}], 'status': 'completed'}, format='json').json()
-        self.assertEqual(self.client_for(self.sales1).post(f"/api/sales/{sale['id']}/status", {'status': 'cancelled'}, format='json').status_code, 403)
-        r = self.client_for(self.mgr1).post(f"/api/sales/{sale['id']}/status", {'status': 'cancelled'}, format='json')
+        self.assertEqual(self.client_for(self.sales1).post(f"/api/sales/{sale['id']}/delete", {'reason': 'Mteja amerudisha'}, format='json').status_code, 403)
+        r = self.client_for(self.mgr1).post(f"/api/sales/{sale['id']}/delete", {'reason': 'Mteja amerudisha'}, format='json')
         self.assertEqual(r.status_code, 200, r.content)
         self.assertEqual(self.qty(self.b1), Decimal('10'))
 
@@ -256,9 +257,9 @@ class ClosingTests(Base):
 
         now = timezone.now().isoformat()
         m = self.client_for(self.mgr1)
-        taka = c.post('/api/expenses', {'date': now, 'purpose': 'Taka collection', 'amount': 10000, 'branchId': str(self.b1.pk), 'payee': 'Taka'}, format='json').json()
-        rent = c.post('/api/expenses', {'date': now, 'purpose': 'Rent for December', 'amount': 5000, 'branchId': str(self.b1.pk), 'payee': 'Owner'}, format='json').json()
-        fuel = c.post('/api/expenses', {'date': now, 'purpose': 'Fuel', 'amount': 7000, 'branchId': str(self.b1.pk), 'payee': 'Puma'}, format='json').json()
+        taka = c.post('/api/expenses', {'paidFrom': 'takings', 'date': now, 'purpose': 'Taka collection', 'amount': 10000, 'branchId': str(self.b1.pk), 'payee': 'Taka'}, format='json').json()
+        rent = c.post('/api/expenses', {'paidFrom': 'takings', 'date': now, 'purpose': 'Rent for December', 'amount': 5000, 'branchId': str(self.b1.pk), 'payee': 'Owner'}, format='json').json()
+        fuel = c.post('/api/expenses', {'paidFrom': 'takings', 'date': now, 'purpose': 'Fuel', 'amount': 7000, 'branchId': str(self.b1.pk), 'payee': 'Puma'}, format='json').json()
         day = timezone.localdate().isoformat()
         # Pending expenses are not counted, and the day cannot close while any are pending
         from apps.finance.services import day_money
@@ -389,6 +390,67 @@ class ValidationErrorTests(Base):
         self.assertEqual(r.json()['codes']['username'], ['unique'])
 
 
+class OptionalEmailTests(Base):
+    def new(self, username, email, password='Kariakoo#2026'):
+        return self.client_for(self.admin).post(
+            '/api/users', {'name': 'X', 'username': username, 'email': email, 'role': 'sales', 'branchId': str(self.b1.pk), 'password': password}, format='json'
+        )
+
+    def test_email_may_be_blank_or_shared(self):
+        self.assertEqual(self.new('noemail1', '').status_code, 201)
+        self.assertEqual(self.new('noemail2', '').status_code, 201)  # two blank emails
+        self.assertEqual(self.new('shared1', 'tawi@x.tz').status_code, 201)
+        self.assertEqual(self.new('shared2', 'TAWI@x.tz').status_code, 201)  # same email
+        r = self.client_for(self.admin).post('/api/users', {'name': 'X', 'username': 'nokey', 'role': 'sales', 'branchId': str(self.b1.pk), 'password': 'Kariakoo#2026'}, format='json')
+        self.assertEqual(r.status_code, 201, r.content)  # no email at all
+
+    def test_login_with_shared_email_picks_the_matching_password(self):
+        self.new('shared1', 'tawi@x.tz', 'Kariakoo#2026')
+        self.new('shared2', 'tawi@x.tz', 'Mwanza#Lake77')
+        c = APIClient()
+        r = c.post('/api/auth/login', {'username': 'tawi@x.tz', 'password': 'Mwanza#Lake77'}, format='json')
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(r.json()['username'], 'shared2')
+        self.assertEqual(APIClient().post('/api/auth/login', {'username': 'tawi@x.tz', 'password': 'wrong-one'}, format='json').status_code, 400)
+
+
+class ProductCodeAndUnitTests(Base):
+    def product(self, user, **extra):
+        data = {'name': 'Nondo 12mm', 'categoryId': str(self.cat.pk), 'unitId': str(self.unit.pk), 'buyPrice': 20000, 'sellPrice': 25000, 'minStock': 3, **extra}
+        return self.client_for(user).post('/api/products', data, format='json')
+
+    def test_product_gets_a_code_when_none_is_given(self):
+        a, b = self.product(self.admin), self.product(self.admin, name='Nondo 16mm')
+        self.assertEqual(a.status_code, 201, a.content)
+        self.assertEqual(a.json()['sku'], 'P-0001')
+        self.assertEqual(b.json()['sku'], 'P-0002')
+        # editing without a code keeps the one it has
+        r = self.client_for(self.admin).patch(f"/api/products/{a.json()['id']}", {'name': 'Nondo 12mm (12 m)', 'sku': ''}, format='json')
+        self.assertEqual(r.json()['sku'], 'P-0001')
+
+    def test_storekeeper_can_add_a_missing_unit_but_not_change_units(self):
+        c = self.client_for(self.store1)
+        r = c.post('/api/units', {'name': {'sw': 'Roli', 'en': 'Roll'}}, format='json')
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertEqual(c.post('/api/units', {'name': {'sw': 'roli', 'en': ''}}, format='json').status_code, 400)  # already there
+        self.assertEqual(c.patch(f"/api/units/{r.json()['id']}", {'name': {'sw': 'Roll', 'en': 'Roll'}}, format='json').status_code, 403)
+        self.assertEqual(self.client_for(self.sales1).post('/api/units', {'name': {'sw': 'Debe', 'en': 'Tin'}}, format='json').status_code, 403)
+
+
+class TransferReservationTests(Base):
+    def ask(self, qty):
+        return self.client_for(self.mgr1).post(
+            '/api/transfers', {'fromBranchId': str(self.b1.pk), 'toBranchId': str(self.b2.pk), 'items': [{'productId': str(self.prod.pk), 'qty': qty}]}, format='json'
+        )
+
+    def test_stock_in_transfers_awaiting_approval_is_not_offered_again(self):
+        self.assertEqual(self.ask(6).status_code, 201)  # Dodoma has 10; 6 now wait for approval
+        r = self.ask(5)
+        self.assertEqual(r.status_code, 400, r.content)
+        self.assertIn('exceeds_available', r.json()['codes']['qty'])
+        self.assertEqual(self.ask(4).status_code, 201)  # exactly what is left
+
+
 class AddQuantityTests(Base):
     def row(self, user, branch):
         rows = self.client_for(user).get('/api/stock').json()
@@ -414,7 +476,7 @@ class AddQuantityTests(Base):
         c = self.client_for(self.sales1)
         c.post('/api/sales', {'items': [{'productId': str(self.prod.pk), 'qty': 3, 'price': 28000}], 'status': 'completed'}, format='json')
         sale = c.post('/api/sales', {'items': [{'productId': str(self.prod.pk), 'qty': 2, 'price': 28000}], 'status': 'completed'}, format='json').json()
-        self.client_for(self.mgr1).post(f"/api/sales/{sale['id']}/status", {'status': 'cancelled'}, format='json')
+        self.client_for(self.mgr1).post(f"/api/sales/{sale['id']}/delete", {'reason': 'Mteja amerudisha'}, format='json')
         row = self.row(self.mgr1, self.b1)
         self.assertEqual((Decimal(row['qty']), Decimal(row['sold'])), (Decimal('7'), Decimal('3')))
         self.assertEqual(Decimal(self.row(self.admin, self.main)['sold']), 0)
@@ -428,3 +490,114 @@ class AddQuantityTests(Base):
         self.client_for(self.mgr1).post(f"/api/transfers/{tr['id']}/status", {'status': 'received'}, format='json')
         dodoma = self.row(self.mgr1, self.b1)
         self.assertEqual((Decimal(dodoma['qty']), Decimal(dodoma['transferred'])), (Decimal('40'), 0))
+
+
+class EditRecordsTests(Base):
+    """General Manager and Supervisors change recorded sales and expenses at any time, with a reason."""
+
+    def sell(self, qty=4):
+        r = self.client_for(self.sales1).post('/api/sales', {'items': [{'productId': str(self.prod.pk), 'qty': qty, 'price': 28000}], 'paymentMethod': 'cash', 'status': 'completed'}, format='json')
+        self.assertEqual(r.status_code, 201, r.content)
+        return r.json()
+
+    def edit_body(self, qty, reason='Mteja amerudisha 1'):
+        return {'items': [{'productId': str(self.prod.pk), 'qty': qty, 'price': 28000}], 'discount': 0, 'paymentMethod': 'cash', 'reason': reason}
+
+    def test_supervisor_reduces_sale_and_stock_returns(self):
+        sale = self.sell(4)
+        self.assertEqual(self.qty(self.b1), Decimal('6'))
+        url = f"/api/sales/{sale['id']}/edit"
+        # a reason is required; sellers, accountants and other branches cannot
+        self.assertEqual(self.client_for(self.mgr1).post(url, self.edit_body(3, reason=''), format='json').json()['code'], 'reason_required')
+        for u in (self.sales1, self.acc, self.aud):
+            self.assertEqual(self.client_for(u).post(url, self.edit_body(3), format='json').status_code, 403, u.username)
+        self.assertEqual(self.client_for(self.mgr2).post(url, self.edit_body(3), format='json').status_code, 404)
+        r = self.client_for(self.mgr1).post(url, self.edit_body(3), format='json')
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(r.json()['total'], 84000)
+        self.assertEqual(self.qty(self.b1), Decimal('7'))
+        # more than in stock is refused and nothing changes
+        r = self.client_for(self.admin).post(url, self.edit_body(30), format='json')
+        self.assertEqual(r.json()['code'], 'insufficient_stock')
+        self.assertEqual(self.qty(self.b1), Decimal('7'))
+        logs = self.client_for(self.admin).get('/api/edit-logs').json()
+        logs = logs['results'] if isinstance(logs, dict) else logs
+        self.assertEqual([(x['action'], x['reason'], x['before']['total'], x['after']['total']) for x in logs], [('edit', 'Mteja amerudisha 1', 112000, 84000)])
+        # the other branch's supervisor does not see this branch's changes
+        other = self.client_for(self.mgr2).get('/api/edit-logs').json()
+        self.assertEqual(len(other['results'] if isinstance(other, dict) else other), 0)
+
+    def test_edit_after_closing_updates_the_closing(self):
+        sale = self.sell(4)
+        day = sale['date'][:10]
+        from apps.common.time import local_day
+        from django.utils.dateparse import parse_datetime
+        day = local_day(parse_datetime(sale['date'])).isoformat()
+        r = self.client_for(self.mgr1).post('/api/closings', {'branchId': str(self.b1.pk), 'day': day, 'remarks': ''}, format='json')
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertEqual(r.json()['total'], 112000)
+        self.client_for(self.mgr1).post(f"/api/sales/{sale['id']}/edit", self.edit_body(2), format='json')
+        closing = self.client_for(self.mgr1).get(f"/api/closings/{r.json()['id']}").json()
+        self.assertEqual((closing['total'], closing['cashOnHand']), (56000, 56000))
+
+    def test_delete_sale_needs_reason_and_returns_stock(self):
+        sale = self.sell(4)
+        url = f"/api/sales/{sale['id']}/delete"
+        self.assertEqual(self.client_for(self.admin).post(url, {}, format='json').json()['code'], 'reason_required')
+        r = self.client_for(self.admin).post(url, {'reason': 'Mteja amerudisha vyote'}, format='json')
+        self.assertEqual(r.json()['status'], 'cancelled')
+        self.assertEqual(self.qty(self.b1), Decimal('10'))
+        self.assertEqual(self.client_for(self.admin).post(url, {'reason': 'tena'}, format='json').json()['code'], 'stale')
+
+    def test_edit_and_delete_expense(self):
+        e = self.client_for(self.sales1).post('/api/expenses', {'paidFrom': 'takings', 'date': '2026-01-05T09:00:00Z', 'purpose': 'Mafuta', 'amount': 15000, 'branchId': str(self.b1.pk)}, format='json').json()
+        self.assertEqual(e['status'], 'pending')
+        url = f"/api/expenses/{e['id']}/edit"
+        body = {'date': '2026-01-05T09:00:00Z', 'purpose': 'Mafuta ya gari', 'amount': 12000, 'payee': 'Puma', 'note': '', 'reason': 'Kiasi kilikosewa'}
+        self.assertEqual(self.client_for(self.sales1).post(url, body, format='json').status_code, 403)
+        self.assertEqual(self.client_for(self.mgr1).post(url, {**body, 'reason': ''}, format='json').json()['code'], 'reason_required')
+        r = self.client_for(self.mgr1).post(url, body, format='json')
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual((r.json()['amount'], r.json()['purpose'], r.json()['status']), (12000, 'Mafuta ya gari', 'pending'))
+        self.assertEqual(self.client_for(self.admin).delete(f"/api/expenses/{e['id']}").status_code, 405)
+        r = self.client_for(self.admin).post(f"/api/expenses/{e['id']}/delete", {'reason': 'Iliandikwa mara mbili'}, format='json')
+        self.assertEqual(r.status_code, 204, r.content)
+        logs = self.client_for(self.aud).get('/api/edit-logs').json()
+        logs = logs['results'] if isinstance(logs, dict) else logs
+        self.assertEqual([(x['action'], x['code']) for x in logs], [('delete', e['code']), ('edit', e['code'])])
+        self.assertEqual(logs[0]['before']['amount'], 12000)
+
+
+class PaidFromSafeTests(Base):
+    """An expense says where its money came from: the day's cash, or the cash kept in the safe."""
+
+    def test_safe_expense_lowers_the_safe_not_the_days_cash(self):
+        from apps.finance.models import DailyClosing
+        from apps.finance.services import day_money, safe_balance
+        now = timezone.now().isoformat()
+        c = self.client_for(self.mgr1)
+        # where from is required
+        r = c.post('/api/expenses', {'date': now, 'purpose': 'Mafuta', 'amount': 5000, 'branchId': str(self.b1.pk)}, format='json')
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('paid', r.content.decode().lower())
+        # the safe is empty: paying from it is refused
+        body = {'date': now, 'purpose': 'Mafuta', 'amount': 5000, 'branchId': str(self.b1.pk), 'paidFrom': 'safe'}
+        self.assertEqual(c.post('/api/expenses', body, format='json').json()['code'], 'safe_short')
+        # yesterday's closing put 40,000 in the safe
+        yesterday = timezone.localdate() - timezone.timedelta(days=1)
+        DailyClosing.objects.create(branch=self.b1, day=yesterday, total=40000, cash_on_hand=40000, submitted_by=self.mgr1)
+        r = c.post('/api/expenses', body, format='json')
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertEqual((r.json()['paidFrom'], r.json()['status']), ('safe', 'approved'))
+        self.assertEqual(safe_balance(self.b1), 35000)
+        self.assertEqual(day_money(self.b1, timezone.localdate())['expense_total'], 0)
+        # a cash expense lowers the day's cash as before
+        c.post('/api/expenses', {**body, 'paidFrom': 'takings', 'amount': 3000}, format='json')
+        self.assertEqual(day_money(self.b1, timezone.localdate())['expense_total'], 3000)
+        self.assertEqual(safe_balance(self.b1), 35000)
+        # a seller's safe expense waits; approving it checks the safe again
+        e = self.client_for(self.sales1).post('/api/expenses', {**body, 'amount': 30000}, format='json').json()
+        self.assertEqual(e['status'], 'pending')
+        c.post('/api/expenses', {**body, 'amount': 10000}, format='json')  # safe now 25,000
+        r = c.post(f"/api/expenses/{e['id']}/status", {'status': 'approved'}, format='json')
+        self.assertEqual(r.json()['code'], 'safe_short')

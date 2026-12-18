@@ -1,18 +1,20 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { SnTd, SnTh } from '@/components/ui/DataTable'
-import { BadgeCheck, Landmark, Send, Split, Vault } from 'lucide-react'
+import { SnTd, SnTh, TwoLine } from '@/components/ui/DataTable'
+import { BadgeCheck, ClipboardCheck, Eye, Landmark, Send, Split, Vault } from 'lucide-react'
 import { toast } from '@/lib/alert'
-import { Badge, Button, Card, CardHeader, Field, Input, PageHeader, type Tone } from '@/components/ui/primitives'
+import { AmountInput, Badge, Button, Card, CardHeader, Field, Input, PageHeader, type Tone } from '@/components/ui/primitives'
 import { Modal } from '@/components/ui/overlays'
+import { Panel, pt } from '@/components/ui/Panel'
 import { AttachmentLink, AttachmentPicker, type Attachment } from '@/components/AttachmentPicker'
-import { NoBranchesYet, PaymentLabel, expensePurpose, useLookups } from '@/components/domain'
+import { NoBranchesYet, PaymentLabel, expensePurpose, useLookups, PaidFromPill } from '@/components/domain'
 import { toastError } from '@/lib/errors'
 import { useData } from '@/store/data'
 import { abilities, useCurrentUser, useScopeBranch } from '@/store/session'
 import { dayMoney, weekDays, type DayMoney } from '@/lib/money'
 import type { DailyClosing as Closing } from '@/data/types'
 import { ExportMenu } from '@/components/ExportMenu'
+import { useReceiptViewer } from '@/components/ReceiptViewer'
 import { moneySummary } from '@/lib/moneyReports'
 import { sumMoney } from '@/lib/money'
 import type { ReportDoc } from '@/lib/report'
@@ -30,7 +32,8 @@ function shiftDay(day: string, n: number) {
 type Row = { day: string; b: string; m: DayMoney; c?: Closing }
 
 /** One table of each branch's days. The branch closes a day and the accountant reviews it, each with one button and a confirmation popup. */
-export default function DailyClosing({ embedded = false }: { embedded?: boolean }) {
+/** On the dashboard, `range` (the dashboard's date filter) replaces the table's own From/To boxes. */
+export default function DailyClosing({ embedded = false, range }: { embedded?: boolean; range?: { from: string; to: string } }) {
   const { t } = useTranslation()
   const user = useCurrentUser()!
   const scope = useScopeBranch()
@@ -42,13 +45,16 @@ export default function DailyClosing({ embedded = false }: { embedded?: boolean 
   const submitClosing = useData((s) => s.submitClosing)
   const verifyClosing = useData((s) => s.verifyClosing)
 
-  const [pending, setPending] = useState<{ row: Row; action: 'submit' | 'verify' } | null>(null)
+  const [pending, setPending] = useState<{ row: Row; action: 'submit' | 'verify' | 'view' } | null>(null)
+  const [slipBtn, slipViewer] = useReceiptViewer()
   const canSubmit = abilities.submitClosing(user.role)
   const canVerify = abilities.verifyClosing(user.role)
   const today = isoDay(new Date())
   // This week (Monday to today) unless the user picks other dates
-  const [from, setFrom] = useState(() => weekDays(0)[0])
-  const [to, setTo] = useState(today)
+  const [fromPick, setFrom] = useState(() => weekDays(0)[0])
+  const [toPick, setTo] = useState(today)
+  const from = range?.from ?? fromPick
+  const to = range ? (range.to > today ? today : range.to) : toPick
 
   const rows = useMemo(() => {
     const out: Row[] = []
@@ -68,7 +74,9 @@ export default function DailyClosing({ embedded = false }: { embedded?: boolean 
   }, [scope, branches, sales, expenses, closings, today, from, to])
 
   const showBranch = !scope
-  const showActions = canSubmit || canVerify
+  // managers, supervisors, the accountant and the auditor open a closed day to see its sales, expenses and receipts
+  const canView = user.role !== 'sales' && user.role !== 'storekeeper'
+  const showActions = canSubmit || canVerify || canView
 
   const startClose = (row: Row) => {
     // Expenses waiting for approval are not counted, so the day cannot close until they are decided
@@ -159,37 +167,52 @@ export default function DailyClosing({ embedded = false }: { embedded?: boolean 
     <div className="space-y-6">
       {!embedded && <PageHeader title={t('closing.title')} subtitle={t('closing.subtitle')} />}
 
-      <Card>
-        <CardHeader
-          className="flex-wrap"
-          title={t('closing.history')}
-          subtitle={`${scope ? L.branch(scope)?.name : t('common.allBranches')} · ${fmtDate(`${from || today}T12:00:00`)} – ${fmtDate(`${to || today}T12:00:00`)}`}
-          action={
-            <div className="flex flex-wrap items-center gap-2 text-sm text-slate-500">
-              <label className="flex items-center gap-1.5">
-                {t('common.from')}
-                <input type="date" value={from} max={to || today} onChange={(e) => setFrom(e.target.value)} className="input h-9 w-auto" />
-              </label>
-              <label className="flex items-center gap-1.5">
-                {t('common.to')}
-                <input type="date" value={to} min={from} max={today} onChange={(e) => setTo(e.target.value)} className="input h-9 w-auto" />
-              </label>
-              <ExportMenu size="sm" build={buildDoc} />
-            </div>
-          }
-        />
+      <Frame
+        embedded={embedded}
+        title={t('closing.history')}
+        subtitle={`${scope ? L.branch(scope)?.name : t('common.allBranches')} · ${fmtDate(`${from || today}T12:00:00`)} – ${fmtDate(`${to || today}T12:00:00`)}`}
+        action={
+          <div className={'flex flex-wrap items-center gap-2 text-sm text-white/85'}>
+            {!range && (
+              <>
+                <label className="flex items-center gap-1.5">
+                  {t('common.from')}
+                  <input type="date" value={from} max={to || today} onChange={(e) => setFrom(e.target.value)} className="input h-9 w-auto" />
+                </label>
+                <label className="flex items-center gap-1.5">
+                  {t('common.to')}
+                  <input type="date" value={to} min={from} max={today} onChange={(e) => setTo(e.target.value)} className="input h-9 w-auto" />
+                </label>
+              </>
+            )}
+            <ExportMenu size="sm" build={buildDoc} />
+          </div>
+        }
+      >
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="border-y border-line bg-slate-50/70 text-left text-[11.5px] font-semibold tracking-wide text-slate-500 uppercase">
+              <tr className={embedded ? pt.head : 'border-y border-line bg-slate-100/80 text-left text-[12px] font-semibold text-slate-700'}>
                 <SnTh />
-                <th className="px-5 py-2.5">{t('common.date')}</th>
+                <th className="px-3 py-2.5">{t('common.date')}</th>
                 {showBranch && <th className="px-3 py-2.5">{t('common.branch')}</th>}
-                <th className="hidden px-3 py-2.5 text-right sm:table-cell">{t('closing.totalSales')}</th>
+                <th className="hidden px-3 py-2.5 text-right sm:table-cell">
+                  <TwoLine text={t('closing.totalSales')} />
+                </th>
                 <th className="hidden px-3 py-2.5 text-right md:table-cell">{t('nav.expenses')}</th>
                 <th className="hidden px-3 py-2.5 text-right lg:table-cell">{t('cashflow.bank')}</th>
-                <th className="hidden px-3 py-2.5 text-right lg:table-cell">{t('cashflow.lipaNamba')}</th>
-                <th className="px-3 py-2.5 text-right">{t('closing.cashOnHand')}</th>
+                <th className="hidden px-3 py-2.5 text-right lg:table-cell">
+                  <TwoLine text={t('cashflow.lipaNamba')} />
+                </th>
+                <th className="px-3 py-2.5 text-right">
+                  <TwoLine text={t('closing.cashOnHand')} />
+                </th>
+                <th className="px-3 py-2.5 text-right">
+                  <TwoLine text={t('closing.keptInSafe')} />
+                </th>
+                <th className="px-3 py-2.5 text-right">
+                  <TwoLine text={t('closing.deposited')} />
+                </th>
                 <th className="px-3 py-2.5">{t('common.status')}</th>
                 {showActions && <th className="px-5 py-2.5 text-right">{t('common.actions')}</th>}
               </tr>
@@ -197,7 +220,7 @@ export default function DailyClosing({ embedded = false }: { embedded?: boolean 
             <tbody className="divide-y divide-slate-100">
               {rows.length === 0 && (
                 <tr>
-                  <td colSpan={10} className="px-5 py-8 text-center text-slate-500">
+                  <td colSpan={12} className="px-5 py-8 text-center text-slate-500">
                     {t('closing.noDays')}
                   </td>
                 </tr>
@@ -212,46 +235,49 @@ export default function DailyClosing({ embedded = false }: { embedded?: boolean 
                 return (
                   <tr key={`${r.day}-${r.b}`}>
                     <SnTd n={i + 1} className="py-2.5" />
-                    <td className="px-5 py-2.5 whitespace-nowrap text-slate-800">{fmtDate(`${r.day}T12:00:00`, { weekday: 'short', day: 'numeric', month: 'short' })}</td>
-                    {showBranch && <td className="px-3 py-2.5 whitespace-nowrap text-slate-600">{L.branch(r.b)?.name}</td>}
+                    <td className="px-3 py-2.5 text-slate-800">{fmtDate(`${r.day}T12:00:00`, { weekday: 'short', day: 'numeric', month: 'short' })}</td>
+                    {showBranch && <td className="min-w-20 px-3 py-2.5 text-slate-600">{L.branch(r.b)?.name}</td>}
                     <td className="tabular hidden px-3 py-2.5 text-right font-medium whitespace-nowrap text-slate-900 sm:table-cell">{num(r.m.total)}</td>
                     <td className="tabular hidden px-3 py-2.5 text-right text-red-600 md:table-cell">{r.m.expenseTotal ? `−${num(r.m.expenseTotal)}` : '—'}</td>
                     <td className="tabular hidden px-3 py-2.5 text-right text-slate-600 lg:table-cell">{num(r.m.bank)}</td>
                     <td className="tabular hidden px-3 py-2.5 text-right text-slate-600 lg:table-cell">{num(r.m.lipaNamba)}</td>
-                    <td className="tabular px-3 py-2.5 text-right font-semibold whitespace-nowrap text-slate-900">
-                      {num(r.m.cashOnHand)}
-                      {r.c && (r.c.deposited > 0 || r.c.keptInSafe !== 0) && (
-                        <span className="block text-[11px] font-normal text-slate-500">
-                          {t('closing.keptInSafe')} {num(r.c.keptInSafe)}
-                          {r.c.deposited > 0 && (
-                            <>
-                              {' · '}
-                              {r.c.depositSlipUrl ? (
-                                <a href={r.c.depositSlipUrl} target="_blank" rel="noreferrer" className="text-navy-700 underline-offset-2 hover:underline" title={t('closing.viewSlip')}>
-                                  {t('cashflow.bank')} {num(r.c.deposited)}
-                                </a>
-                              ) : (
-                                `${t('cashflow.bank')} ${num(r.c.deposited)}`
-                              )}
-                            </>
-                          )}
+                    <td className="tabular px-3 py-2.5 text-right font-semibold whitespace-nowrap text-slate-900">{num(r.m.cashOnHand)}</td>
+                    <td className="tabular px-3 py-2.5 text-right whitespace-nowrap">
+                      {r.c ? <span className={cn('font-medium', r.c.keptInSafe < 0 ? 'text-red-600' : 'text-amber-800')}>{num(r.c.keptInSafe)}</span> : <span className="text-slate-300">—</span>}
+                    </td>
+                    <td className="px-3 py-2.5 text-right whitespace-nowrap">
+                      {r.c ? (
+                        <span className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                          <span className="tabular font-medium text-sky-800">{num(r.c.deposited)}</span>
+                          {r.c.deposited > 0 && slipBtn(r.c.depositSlipUrl, `${t('closing.viewSlip')} · ${L.branch(r.b)?.name} · ${fmtDate(`${r.day}T12:00:00`)}`, t('closing.slipShort'))}
                         </span>
+                      ) : (
+                        <span className="text-slate-300">—</span>
                       )}
                     </td>
                     <td className="px-3 py-2.5" title={who || undefined}>
-                      <Badge tone={stateTone[st]}>{t(`closing.state.${st}`)}</Badge>
+                      <Badge tone={stateTone[st]} className="max-w-28 whitespace-normal">
+                        {t(`closing.state.${st}`)}
+                      </Badge>
                     </td>
                     {showActions && (
-                      <td className="px-5 py-2 text-right whitespace-nowrap">
+                      <td className="px-3 py-2 text-right whitespace-nowrap">
                         {canSubmit && st === 'open' && (
                           <Button size="sm" icon={Send} onClick={() => startClose(r)}>
                             {t('closing.submit')}
                           </Button>
                         )}
-                        {canVerify && st === 'submitted' && (
-                          <Button size="sm" variant="success" icon={BadgeCheck} onClick={() => setPending({ row: r, action: 'verify' })}>
-                            {t('closing.verify')}
+                        {canVerify && st === 'submitted' ? (
+                          <Button size="sm" variant="success" icon={BadgeCheck} title={t('closing.verify')} aria-label={t('closing.verify')} onClick={() => setPending({ row: r, action: 'verify' })}>
+                            <span className="hidden 2xl:inline">{t('closing.verifyShort')}</span>
                           </Button>
+                        ) : (
+                          canView &&
+                          r.c && (
+                            <Button size="sm" variant="outline" icon={Eye} title={t('common.view')} aria-label={t('common.view')} onClick={() => setPending({ row: r, action: 'view' })}>
+                              <span className="hidden 2xl:inline">{t('common.view')}</span>
+                            </Button>
+                          )
                         )}
                       </td>
                     )}
@@ -261,7 +287,7 @@ export default function DailyClosing({ embedded = false }: { embedded?: boolean 
             </tbody>
           </table>
         </div>
-      </Card>
+      </Frame>
 
       {pending?.action === 'verify' && (
         <ReviewModal
@@ -273,6 +299,8 @@ export default function DailyClosing({ embedded = false }: { embedded?: boolean 
           }}
         />
       )}
+      {pending?.action === 'view' && <ReviewModal row={pending.row} onClose={() => setPending(null)} />}
+      {slipViewer}
 
       {pending?.action === 'submit' && (
         <CloseDayModal
@@ -329,12 +357,9 @@ function CloseDayModal({
     }
   }
 
-  const figures = [
-    { label: t('closing.totalSales'), v: row.m.total },
-    { label: t('nav.expenses'), v: -row.m.expenseTotal },
-    { label: t('cashflow.bank'), v: -row.m.bank },
-    { label: t('cashflow.lipaNamba'), v: -row.m.lipaNamba },
-  ]
+  // how the day's sales were paid; only the cash part stays in the shop
+  const byMethod = (m: string) => row.m.sales.filter((s) => s.paymentMethod === m).reduce((a, s) => a + s.total, 0)
+  const lipa = (['mpesa', 'tigopesa', 'airtel'] as const).map((m) => ({ m, v: byMethod(m) })).filter((x) => x.v > 0)
   const choices: { key: CashChoice; label: string; icon: typeof Vault }[] = [
     { key: 'safe', label: t('closing.toSafe'), icon: Vault },
     { key: 'bank', label: t('closing.toBank'), icon: Landmark },
@@ -344,6 +369,7 @@ function CloseDayModal({
   return (
     <Modal
       open
+      size="lg"
       onClose={onClose}
       title={t('closing.submitTitle')}
       subtitle={`${L.branch(row.b)?.name} · ${fmtDate(`${row.day}T12:00:00`, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}`}
@@ -359,18 +385,48 @@ function CloseDayModal({
       }
     >
       <div className="space-y-5">
-        <dl className="space-y-1.5 rounded-xl border border-line bg-slate-50/60 p-4 text-sm">
-          {figures.map((f) => (
-            <div key={f.label} className="flex justify-between gap-4">
-              <dt className="text-slate-600">{f.label}</dt>
-              <dd className={cn('tabular font-medium', f.v < 0 ? 'text-red-600' : 'text-slate-900')}>{f.v < 0 ? `−${num(-f.v)}` : f.v ? num(f.v) : '—'}</dd>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <dl className="space-y-1.5 rounded-xl border border-line bg-slate-50/60 p-4 text-sm">
+            <p className="mb-2 text-[12px] font-semibold tracking-wide text-slate-500 uppercase">{t('closing.paidHow')}</p>
+            <div className="flex justify-between gap-4 font-semibold">
+              <dt className="text-slate-900">{t('payment.cash')}</dt>
+              <dd className="tabular text-emerald-700">{num(row.m.cash)}</dd>
             </div>
-          ))}
-          <div className="mt-2 flex justify-between gap-4 border-t border-line pt-2.5 text-base font-semibold">
-            <dt className="text-slate-900">= {t('closing.cashOnHand')}</dt>
-            <dd className="tabular text-emerald-700">{tzs(row.m.cashOnHand)}</dd>
-          </div>
-        </dl>
+            <div className="flex justify-between gap-4">
+              <dt className="text-slate-600">{t('cashflow.bank')}</dt>
+              <dd className="tabular font-medium text-slate-900">{num(row.m.bank)}</dd>
+            </div>
+            <div className="flex justify-between gap-4">
+              <dt className="text-slate-600">{t('cashflow.lipaNamba')}</dt>
+              <dd className="tabular font-medium text-slate-900">{num(row.m.lipaNamba)}</dd>
+            </div>
+            {lipa.map((x) => (
+              <div key={x.m} className="flex justify-between gap-4 pl-3 text-[12.5px] text-slate-500">
+                <dt>· {t(`payment.${x.m}`)}</dt>
+                <dd className="tabular">{num(x.v)}</dd>
+              </div>
+            ))}
+            <div className="mt-2 flex justify-between gap-4 border-t border-line pt-2.5 font-semibold">
+              <dt className="text-slate-900">{t('closing.totalSales')}</dt>
+              <dd className="tabular text-slate-900">{num(row.m.total)}</dd>
+            </div>
+          </dl>
+          <dl className="flex flex-col space-y-1.5 rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 text-sm">
+            <p className="mb-2 text-[12px] font-semibold tracking-wide text-slate-500 uppercase">{t('closing.cashCalc')}</p>
+            <div className="flex justify-between gap-4">
+              <dt className="text-slate-600">{t('closing.cashSales')}</dt>
+              <dd className="tabular font-medium text-slate-900">{num(row.m.cash)}</dd>
+            </div>
+            <div className="flex justify-between gap-4">
+              <dt className="text-slate-600">{t('nav.expenses')}</dt>
+              <dd className="tabular font-medium text-red-600">{row.m.expenseTotal ? `−${num(row.m.expenseTotal)}` : '—'}</dd>
+            </div>
+            <div className="mt-auto flex justify-between gap-4 border-t border-emerald-200 pt-2.5 text-base font-semibold">
+              <dt className="text-slate-900">= {t('closing.cashOnHand')}</dt>
+              <dd className={cn('tabular whitespace-nowrap', row.m.cashOnHand < 0 ? 'text-red-600' : 'text-emerald-700')}>{tzs(row.m.cashOnHand)}</dd>
+            </div>
+          </dl>
+        </div>
 
         {cash > 0 ? (
           <div className="space-y-4">
@@ -396,13 +452,10 @@ function CloseDayModal({
               <div className="grid gap-4 sm:grid-cols-2">
                 {choice === 'split' ? (
                   <Field label={t('closing.depositAmount')} required error={errors.amount}>
-                    <Input
-                      type="number"
-                      min={0}
-                      max={cash}
+                    <AmountInput
                       value={amount}
-                      onChange={(e) => {
-                        setAmount(e.target.value)
+                      onValueChange={(v) => {
+                        setAmount(v)
                         setErrors((x) => ({ ...x, amount: undefined }))
                       }}
                       suffix="TZS"
@@ -453,7 +506,7 @@ function CloseDayModal({
 }
 
 /** The accountant's review: everything that happened to the day's money, down to the cash that should be in hand. */
-function ReviewModal({ row, onClose, onConfirm }: { row: Row; onClose: () => void; onConfirm: () => Promise<void> }) {
+function ReviewModal({ row, onClose, onConfirm }: { row: Row; onClose: () => void; onConfirm?: () => Promise<void> }) {
   const { t } = useTranslation()
   const L = useLookups()
   const [busy, setBusy] = useState(false)
@@ -467,12 +520,13 @@ function ReviewModal({ row, onClose, onConfirm }: { row: Row; onClose: () => voi
     { label: t('cashflow.bank'), v: c.bank },
     { label: t('cashflow.lipaNamba'), v: c.lipaNamba },
   ]
-  const th = 'px-3 py-2 text-left text-[11px] font-semibold tracking-wide text-slate-500 uppercase'
+  const th = 'px-3 py-2 text-left text-[12px] font-semibold text-slate-700'
+  const [receiptBtn, receiptViewer] = useReceiptViewer()
 
   const confirm = async () => {
     setBusy(true)
     try {
-      await onConfirm()
+      await onConfirm?.()
       onClose()
     } catch (e) {
       toastError(e)
@@ -491,11 +545,13 @@ function ReviewModal({ row, onClose, onConfirm }: { row: Row; onClose: () => voi
       footer={
         <>
           <Button variant="secondary" onClick={onClose} disabled={busy}>
-            {t('common.cancel')}
+            {onConfirm ? t('common.cancel') : t('common.close')}
           </Button>
-          <Button variant="success" icon={BadgeCheck} loading={busy} onClick={confirm}>
-            {t('closing.verify')}
-          </Button>
+          {onConfirm && (
+            <Button variant="success" icon={BadgeCheck} loading={busy} onClick={confirm}>
+              {t('closing.verify')}
+            </Button>
+          )}
         </>
       }
     >
@@ -528,6 +584,8 @@ function ReviewModal({ row, onClose, onConfirm }: { row: Row; onClose: () => voi
                       <div className="font-medium text-slate-800">{L.product(it.productId)?.name ?? '—'}</div>
                       <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
                         {s.receiptNo} · <PaymentLabel method={s.paymentMethod} />
+                        {s.reference && <span>· {s.reference}</span>}
+                        {it === s.items[0] && receiptBtn(s.attachmentUrl, `${t('closing.receiptPhoto')} · ${s.receiptNo}`)}
                       </div>
                     </td>
                     <td className="tabular px-3 py-2 text-right">{num(it.qty)}</td>
@@ -587,9 +645,13 @@ function ReviewModal({ row, onClose, onConfirm }: { row: Row; onClose: () => voi
                     <td className="px-3 py-2 text-slate-500">{i + 1}</td>
                     <td className="px-3 py-2">
                       <div className="font-medium text-slate-800">{expensePurpose(e, t)}</div>
-                      <div className="text-xs text-slate-500">
-                        {e.code}
-                        {e.payee ? ` · ${e.payee}` : ''}
+                      <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+                        <span>
+                          {e.code}
+                          {e.payee ? ` · ${e.payee}` : ''}
+                        </span>
+                        <PaidFromPill from={e.paidFrom} />
+                        {receiptBtn(e.receiptUrl, `${t('closing.receiptPhoto')} · ${e.code}`)}
                       </div>
                     </td>
                     <td className="tabular px-3 py-2 text-right font-medium text-red-600">{num(e.amount)}</td>
@@ -599,10 +661,18 @@ function ReviewModal({ row, onClose, onConfirm }: { row: Row; onClose: () => voi
               <tfoot>
                 <tr className="border-t border-line bg-slate-50/70 font-semibold">
                   <td colSpan={2} className="px-3 py-2 text-slate-800">
-                    {t('closing.totalExpenses')}
+                    {row.m.safeExpenseTotal ? t('expenses.totalFromCash') : t('closing.totalExpenses')}
                   </td>
                   <td className="tabular px-3 py-2 text-right text-red-600">{num(row.m.expenseTotal)}</td>
                 </tr>
+                {row.m.safeExpenseTotal > 0 && (
+                  <tr className="bg-amber-50/70 font-semibold">
+                    <td colSpan={2} className="px-3 py-2 text-amber-900">
+                      {t('expenses.totalFromSafe')}
+                    </td>
+                    <td className="tabular px-3 py-2 text-right text-amber-800">{num(row.m.safeExpenseTotal)}</td>
+                  </tr>
+                )}
               </tfoot>
             </table>
           </div>
@@ -655,6 +725,23 @@ function ReviewModal({ row, onClose, onConfirm }: { row: Row; onClose: () => voi
           {c.depositSlipUrl && <AttachmentLink url={c.depositSlipUrl} label={t('closing.viewSlip')} className="mt-3" />}
         </section>
       </div>
+      {receiptViewer}
     </Modal>
+  )
+}
+
+/** The closing table's frame: a navy panel on the dashboard, a plain card on its own page */
+function Frame({ embedded, title, subtitle, action, children }: { embedded: boolean; title: ReactNode; subtitle: ReactNode; action: ReactNode; children: ReactNode }) {
+  if (embedded)
+    return (
+      <Panel tone="navy" icon={ClipboardCheck} title={title} subtitle={subtitle} action={action}>
+        {children}
+      </Panel>
+    )
+  return (
+    <Card>
+      <CardHeader className="flex-wrap" title={title} subtitle={subtitle} action={action} />
+      {children}
+    </Card>
   )
 }

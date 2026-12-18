@@ -38,12 +38,10 @@ function fire(icon: SweetAlertIcon, title: string, opts?: Opts) {
     void base.fire({
       icon,
       title,
-      ...(opts?.list?.length
-        ? { html: `<ul class="swal-list">${opts.list.map((m) => `<li>${esc(m)}</li>`).join('')}</ul>` }
-        : { text: opts?.description }),
+      ...(opts?.list?.length ? { html: `<ul class="swal-list">${opts.list.map((m) => `<li>${esc(m)}</li>`).join('')}</ul>` } : { text: opts?.description }),
       confirmButtonText: t('common.ok'),
       // successes and info close by themselves; errors and warnings wait for OK
-      ...(icon === 'success' || icon === 'info' ? { timer: 2200, timerProgressBar: true } : {}),
+      ...(icon === 'success' || icon === 'info' ? { timer: 2200 } : {}),
     })
   if (Swal.isVisible() && Swal.isLoading()) queued = show
   else show()
@@ -67,9 +65,12 @@ export const toast: Notify = Object.assign((title: string, opts?: Opts) => fire(
  * Question popup. `action` runs while the popup shows a spinner; if it throws, the message from
  * `describeError` appears inside the popup and it stays open. Resolves true when the action succeeded.
  */
+
 export async function confirmAlert(o: {
   title: string
   text?: string
+  /** label/value lines shown under the text (plain text; escaped) */
+  rows?: [string, string][]
   confirmLabel?: string
   tone?: Tone
   action?: () => unknown
@@ -78,7 +79,11 @@ export async function confirmAlert(o: {
   const res = await base.fire({
     icon: o.tone === 'danger' ? 'warning' : 'question',
     title: o.title,
-    text: o.text,
+    ...(o.rows
+      ? {
+          html: (o.text ? `<p class="swal-rows-text">${esc(o.text)}</p>` : '') + `<dl class="swal-rows">${o.rows.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>`,
+        }
+      : { text: o.text }),
     showCancelButton: true,
     confirmButtonText: o.confirmLabel ?? t('common.confirm'),
     cancelButtonText: t('common.cancel'),

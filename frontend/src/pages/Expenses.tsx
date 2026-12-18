@@ -1,24 +1,26 @@
 import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router'
-import { CalendarDays, Check, Clock, Paperclip, Plus, Trash2, Wallet, X } from 'lucide-react'
-import { toast } from '@/lib/alert'
-import { Button, Card, Field, Input, PageHeader, Select, Textarea } from '@/components/ui/primitives'
+import { Banknote, CalendarDays, Check, Clock, Paperclip, Pencil, Plus, Trash2, Vault, Wallet, X } from 'lucide-react'
+import { Wallet as HdrWallet } from 'lucide-react'
+import { confirmAlert, toast } from '@/lib/alert'
+import { AmountInput, Button, Card, Field, Input, PageHeader, Select, Textarea, CardHeader } from '@/components/ui/primitives'
 import { KpiCard } from '@/components/ui/KpiCard'
 import { DataTable, type Column } from '@/components/ui/DataTable'
 import { FilterSelect, SearchBox, Toolbar } from '@/components/ui/Toolbar'
 import { DateRangeFilter, defaultRange, rangeBounds, type RangeValue } from '@/components/ui/DateRange'
 import { ConfirmDialog, Modal } from '@/components/ui/overlays'
-import { ExpenseStatusBadge, NoBranchesYet, expensePurpose, useLookups } from '@/components/domain'
-import { toastError } from '@/lib/errors'
+import { ExpenseStatusBadge, NoBranchesYet, PaidFromPill, expensePurpose, useLookups } from '@/components/domain'
+import { errorMessage, toastError } from '@/lib/errors'
 import { fileToDataUrl } from '@/lib/api'
 import { useData } from '@/store/data'
 import { abilities, canWrite, useCurrentUser, useScopeBranch } from '@/store/session'
 import { inRange } from '@/lib/analytics'
-import { dayMoney } from '@/lib/money'
+import { dayMoney, safeBalance } from '@/lib/money'
 import type { Expense } from '@/data/types'
-import { fmtDate, isoDay, num, tzs, tzsCompact } from '@/lib/utils'
+import { cn, fmtDate, isoDay, num, tzs } from '@/lib/utils'
 import { ExportMenu } from '@/components/ExportMenu'
+import { EditLogPanel, ReasonDialog, ReasonField, reasonOk } from '@/components/EditLog'
 import type { ReportDoc } from '@/lib/report'
 
 export default function Expenses() {
@@ -36,10 +38,12 @@ export default function Expenses() {
   const [params] = useSearchParams()
   const [status, setStatus] = useState(params.get('status') === 'pending' ? 'pending' : 'all')
   const [formOpen, setFormOpen] = useState(false)
+  const [editing, setEditing] = useState<Expense | null>(null)
+  const editLogs = useData((s) => s.editLogs)
   const [pending, setPending] = useState<{ e: Expense; to: 'approved' | 'rejected' | 'deleted' } | null>(null)
   const removeExpense = useData((s) => s.removeExpense)
   const closings = useData((s) => s.closings)
-  const canDelete = abilities.deleteExpense(user.role)
+  const canEdit = abilities.editRecords(user.role)
   const dayClosed = (e: Expense) => closings.some((c) => c.branchId === e.branchId && c.day === isoDay(new Date(e.date)))
 
   const scoped = useMemo(() => all.filter((e) => !scope || e.branchId === scope), [all, scope])
@@ -56,12 +60,41 @@ export default function Expenses() {
   }, [scoped, range, branch, status, q]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const sales = useData((s) => s.sales)
+  const expenseLogs = useMemo(() => {
+    const bounds = rangeBounds(range)
+    return editLogs.filter((l) => l.kind === 'expense' && (!scope || l.branchId === scope) && (branch === 'all' || l.branchId === branch) && (!bounds || inRange(l.createdAt, bounds)))
+  }, [editLogs, range, branch, scope])
+
+  const remittances = useData((s) => s.remittances)
   const kpi = useMemo(() => {
-    // Today's money: sales − approved expenses = what remains (cash, bank and Lipa Namba together)
-    const m = dayMoney(sales, all, isoDay(new Date()), scope ?? null)
+    // Cash the branch can spend: what is kept in the safe + today's cash sales − today's expenses.
+    // Bank and Lipa Namba sales are not in the shop, so they do not count. Once today is closed, its cash is already in the safe.
+    const today = isoDay(new Date())
+    const m = dayMoney(sales, all, today, scope ?? null)
+    let safe = 0
+    let deposited = 0
+    let cashSales = 0
+    let spent = 0
+    for (const b of branches.filter((x) => !scope || x.id === scope)) {
+      deposited += closings.filter((c) => c.branchId === b.id).reduce((a, c) => a + c.deposited, 0)
+      safe += safeBalance(closings, remittances, all, b.id)
+      if (closings.some((c) => c.branchId === b.id && c.day === today)) continue
+      const bm = dayMoney(sales, all, today, b.id)
+      cashSales += bm.cash
+      spent += bm.expenseTotal
+    }
     const waiting = scoped.filter((e) => e.status === 'pending')
-    return { sales: m.total, today: m.expenseTotal, remaining: m.total - m.expenseTotal, pending: waiting.length, pendingAmount: waiting.reduce((a, e) => a + e.amount, 0) }
-  }, [sales, all, scoped, scope])
+    return {
+      safe,
+      deposited,
+      cashSales,
+      spent,
+      today: m.expenseTotal + m.safeExpenseTotal,
+      remaining: safe + cashSales - spent,
+      pending: waiting.length,
+      pendingAmount: waiting.reduce((a, e) => a + e.amount, 0),
+    }
+  }, [sales, all, scoped, scope, branches, closings, remittances])
 
   const canApprove = abilities.approve(user.role)
   const columns: Column<Expense>[] = [
@@ -104,6 +137,7 @@ export default function Expenses() {
       ? [{ key: 'branch', header: t('common.branch'), render: (e: Expense) => L.branch(e.branchId)?.name, sortValue: (e: Expense) => L.branch(e.branchId)?.name ?? '', hideBelow: 'lg' as const }]
       : []),
     { key: 'amount', header: t('common.amount'), render: (e) => <span className="font-semibold text-slate-900">{tzs(e.amount)}</span>, sortValue: (e) => e.amount, align: 'right' },
+    { key: 'paidFrom', header: t('expenses.paidFromShort'), render: (e) => <PaidFromPill from={e.paidFrom} />, sortValue: (e) => e.paidFrom, hideBelow: 'sm' },
     {
       key: 'receipt',
       header: t('expenses.receipt'),
@@ -126,7 +160,7 @@ export default function Expenses() {
       hideBelow: 'lg',
     },
     { key: 'status', header: t('common.status'), render: (e) => <ExpenseStatusBadge status={e.status} />, sortValue: (e) => e.status },
-    ...(canApprove || canDelete
+    ...(canApprove || canEdit
       ? [
           {
             key: 'act',
@@ -152,7 +186,16 @@ export default function Expenses() {
                     </button>
                   </>
                 )}
-                {canDelete && !dayClosed(e) && (
+                {canEdit && (
+                  <button
+                    onClick={() => setEditing(e)}
+                    title={t('edits.edit')}
+                    className="grid size-8 cursor-pointer place-items-center rounded-lg text-slate-500 hover:bg-navy-50 hover:text-navy-800"
+                  >
+                    <Pencil className="size-4" />
+                  </button>
+                )}
+                {canEdit && (
                   <button
                     onClick={() => setPending({ e, to: 'deleted' })}
                     title={t('common.delete')}
@@ -184,9 +227,16 @@ export default function Expenses() {
         }
       />
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-4">
-        <KpiCard label={t('expenses.remaining')} value={tzsCompact(kpi.remaining)} icon={Wallet} accent="green" foot={t('expenses.remainingSub', { sales: num(kpi.sales), exp: num(kpi.today) })} />
-        <KpiCard label={t('expenses.today')} value={tzsCompact(kpi.today)} icon={CalendarDays} accent="sky" foot={tzs(kpi.today)} />
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 xl:grid-cols-4">
+        <KpiCard
+          label={t('expenses.remaining')}
+          value={tzs(kpi.remaining)}
+          icon={Wallet}
+          accent="green"
+          foot={t('expenses.remainingSub', { safe: num(kpi.safe), cash: num(kpi.cashSales), exp: num(kpi.spent) })}
+        />
+        <KpiCard label={t('expenses.safeBalance')} value={tzs(kpi.safe)} icon={Vault} accent="violet" foot={t('expenses.safeFoot', { amount: num(kpi.deposited) })} />
+        <KpiCard label={t('expenses.today')} value={tzs(kpi.today)} icon={CalendarDays} accent="sky" />
         <KpiCard
           label={t('expenses.pendingTitle')}
           value={num(kpi.pending)}
@@ -198,6 +248,7 @@ export default function Expenses() {
       </div>
 
       <Card>
+        <CardHeader tone="orange" icon={HdrWallet} title={t('expenses.history')} subtitle={t('reports.rowCount', { count: filtered.length })} />
         <Toolbar
           right={
             <ExportMenu
@@ -260,7 +311,6 @@ export default function Expenses() {
             />
           }
         >
-          <h3 className="mr-2 text-[15px] font-semibold text-slate-900">{t('expenses.history')}</h3>
           <SearchBox value={q} onChange={setQ} placeholder={`${t('expenses.category')}, ${t('expenses.payee').toLowerCase()}…`} className="sm:w-56" />
           <DateRangeFilter value={range} onChange={setRange} withAll />
           {!scope && (
@@ -283,27 +333,37 @@ export default function Expenses() {
         <DataTable rows={filtered} columns={columns} rowKey={(e) => e.id} pageSize={10} />
       </Card>
 
-      <ExpenseForm open={formOpen} onClose={() => setFormOpen(false)} />
+      {user.role !== 'sales' && <EditLogPanel title={t('edits.logExpenses')} logs={expenseLogs} showBranch={!scope && branch === 'all'} />}
 
-      {pending && (
+      <ExpenseForm open={formOpen} onClose={() => setFormOpen(false)} />
+      {editing && <ExpenseForm open expense={editing} closedDay={dayClosed(editing)} onClose={() => setEditing(null)} />}
+      {pending?.to === 'deleted' && (
+        <ReasonDialog
+          title={t('expenses.deleteTitle', { code: pending.e.code })}
+          message={t('edits.deleteExpenseText', { purpose: expensePurpose(pending.e, t), amount: tzs(pending.e.amount) })}
+          note={dayClosed(pending.e) ? t('edits.closedDayNote') : undefined}
+          confirmLabel={t('edits.delete')}
+          onClose={() => setPending(null)}
+          onConfirm={async (reason) => {
+            await removeExpense(pending.e.id, reason)
+            toast.success(t('expenses.deleted', { code: pending.e.code }))
+          }}
+        />
+      )}
+
+      {pending && pending.to !== 'deleted' && (
         <ConfirmDialog
           open
           onClose={() => setPending(null)}
           tone={pending.to === 'approved' ? 'success' : 'danger'}
-          title={t({ approved: 'expenses.approveTitle', rejected: 'expenses.rejectTitle', deleted: 'expenses.deleteTitle' }[pending.to], { code: pending.e.code })}
-          message={
-            pending.to === 'approved'
-              ? t('expenses.approveText', { amount: tzs(pending.e.amount) })
-              : pending.to === 'deleted'
-                ? t('expenses.deleteText', { purpose: expensePurpose(pending.e, t), amount: tzs(pending.e.amount) })
-                : t('expenses.rejectText')
-          }
-          confirmLabel={t({ approved: 'common.approve', rejected: 'common.reject', deleted: 'common.delete' }[pending.to])}
+          title={t(pending.to === 'approved' ? 'expenses.approveTitle' : 'expenses.rejectTitle', { code: pending.e.code })}
+          message={pending.to === 'approved' ? t('expenses.approveText', { amount: tzs(pending.e.amount) }) : t('expenses.rejectText')}
+          confirmLabel={t(pending.to === 'approved' ? 'common.approve' : 'common.reject')}
           onConfirm={async () => {
             const { e, to } = pending
-            if (to === 'deleted') await removeExpense(e.id)
-            else await setExpenseStatus(e.id, to)
-            toast.success(t({ approved: 'expenses.approved', rejected: 'expenses.rejected', deleted: 'expenses.deleted' }[to], { code: e.code }))
+            if (to === 'deleted') return
+            await setExpenseStatus(e.id, to)
+            toast.success(t(to === 'approved' ? 'expenses.approved' : 'expenses.rejected', { code: e.code }))
           }}
         />
       )}
@@ -311,18 +371,56 @@ export default function Expenses() {
   )
 }
 
-function ExpenseForm({ open, onClose }: { open: boolean; onClose: () => void }) {
+type PaidFrom = 'takings' | 'safe' | ''
+
+function ExpenseForm({ open, onClose, expense, closedDay }: { open: boolean; onClose: () => void; expense?: Expense; closedDay?: boolean }) {
   const { t } = useTranslation()
   const user = useCurrentUser()!
   const scope = useScopeBranch()
   const branches = useData((s) => s.branches)
   const addExpense = useData((s) => s.addExpense)
+  const editExpense = useData((s) => s.editExpense)
   const fileRef = useRef<HTMLInputElement>(null)
   const canApprove = abilities.approve(user.role)
-  const blank = () => ({ purpose: '', amount: '', date: isoDay(new Date()), branchId: scope ?? user.branchId ?? branches[0]?.id ?? '', payee: '', note: '', file: null as File | null })
+  const blank = () =>
+    expense
+      ? {
+          purpose: expensePurpose(expense, t),
+          amount: String(expense.amount),
+          date: isoDay(new Date(expense.date)),
+          branchId: expense.branchId,
+          payee: expense.payee,
+          note: expense.note,
+          paidFrom: (expense.paidFrom === 'safe' ? 'safe' : 'takings') as PaidFrom,
+          file: null as File | null,
+          reason: '',
+        }
+      : {
+          purpose: '',
+          amount: '',
+          date: isoDay(new Date()),
+          branchId: scope ?? user.branchId ?? branches[0]?.id ?? '',
+          payee: '',
+          note: '',
+          paidFrom: '' as PaidFrom,
+          file: null as File | null,
+          reason: '',
+        }
   const [f, setF] = useState(blank)
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
+  const L = useLookups()
+  const sales = useData((s) => s.sales)
+  const allExpenses = useData((s) => s.expenses)
+  const closings = useData((s) => s.closings)
+  const remittances = useData((s) => s.remittances)
+  // what each source has right now for this branch (an expense being edited is left out, so its own amount is available again)
+  const others = allExpenses.filter((e) => e.id !== expense?.id)
+  const day = f.date || isoDay(new Date())
+  const dayClosed = closings.some((c) => c.branchId === f.branchId && c.day === day)
+  const dm = dayMoney(sales, others, day, f.branchId)
+  const have = { takings: dayClosed ? 0 : dm.cash - dm.expenseTotal, safe: safeBalance(closings, remittances, others, f.branchId) }
+  const amount = Number(f.amount) || 0
 
   const close = () => {
     setF(blank())
@@ -334,23 +432,69 @@ function ExpenseForm({ open, onClose }: { open: boolean; onClose: () => void }) 
     if (f.purpose.trim().length < 2) e.purpose = t('validation.required')
     if (!(Number(f.amount) > 0)) e.amount = t('validation.positive')
     if (!f.date) e.date = t('validation.required')
+    if (!f.paidFrom) e.paidFrom = t('expenses.paidFromRequired')
+    else if (f.paidFrom === 'safe' && amount > have.safe) e.paidFrom = t('expenses.safeTooLittle', { amount: num(Math.max(have.safe, 0)) })
+    if (expense && !reasonOk(f.reason)) e.reason = t('edits.reasonRequired')
     setErrors(e)
     if (Object.keys(e).length) return
-    const d = new Date(f.date)
-    const now = new Date()
-    d.setHours(now.getHours(), now.getMinutes())
+    // keep the original time when the day did not change
+    const d = expense && f.date === isoDay(new Date(expense.date)) ? new Date(expense.date) : new Date(f.date)
+    if (!(expense && f.date === isoDay(new Date(expense.date)))) {
+      const now = new Date()
+      d.setHours(now.getHours(), now.getMinutes())
+    }
     setBusy(true)
     try {
-      const exp = await addExpense({
-        date: d.toISOString(),
-        purpose: f.purpose.trim().replace(/\s+/g, ' '),
-        amount: Number(f.amount),
-        branchId: f.branchId,
-        payee: f.payee.trim(),
-        note: f.note.trim(),
-        receiptFile: f.file ? await fileToDataUrl(f.file) : null,
+      if (expense) {
+        await editExpense(expense.id, {
+          date: d.toISOString(),
+          purpose: f.purpose.trim().replace(/\s+/g, ' '),
+          amount: Number(f.amount),
+          payee: f.payee.trim(),
+          note: f.note.trim(),
+          paidFrom: f.paidFrom || undefined,
+          ...(f.file ? { receiptFile: await fileToDataUrl(f.file) } : {}),
+          reason: f.reason.trim(),
+        })
+        toast.success(t('edits.expenseSaved', { code: expense.code }))
+        close()
+        return
+      }
+      const receiptFile = f.file ? await fileToDataUrl(f.file) : null
+      const safe = f.paidFrom === 'safe'
+      const left = (safe ? have.safe : have.takings) - amount
+      let code = ''
+      setBusy(false)
+      const ok = await confirmAlert({
+        title: t('expenses.confirmTitle'),
+        text: t(safe ? 'expenses.confirmSafe' : 'expenses.confirmCash', { amount: num(amount) }),
+        rows: [
+          [t('expenses.category'), f.purpose.trim()],
+          [t('expenses.branch'), L.branch(f.branchId)?.name ?? ''],
+          [t('expenses.date'), fmtDate(d.toISOString())],
+          [t('expenses.amount'), tzs(amount)],
+          [t('expenses.paidFrom'), t(safe ? 'expenses.fromSafe' : 'expenses.fromCash')],
+          [t(safe ? 'expenses.safeLeft' : 'expenses.cashLeft'), tzs(left)],
+          ...(canApprove ? [] : ([[t('common.status'), t('expenseStatus.pending')]] as [string, string][])),
+        ],
+        confirmLabel: t('expenses.confirmSave'),
+        action: async () => {
+          const exp = await addExpense({
+            date: d.toISOString(),
+            purpose: f.purpose.trim().replace(/\s+/g, ' '),
+            amount,
+            branchId: f.branchId,
+            payee: f.payee.trim(),
+            note: f.note.trim(),
+            paidFrom: f.paidFrom as 'takings' | 'safe',
+            receiptFile,
+          })
+          code = exp.code
+        },
+        describeError: errorMessage,
       })
-      toast.success(t(canApprove ? 'expenses.savedApprover' : 'expenses.saved', { code: exp.code }))
+      if (!ok) return
+      toast.success(t(canApprove ? 'expenses.savedApprover' : 'expenses.saved', { code }))
       close()
     } catch (err) {
       toastError(err)
@@ -363,8 +507,8 @@ function ExpenseForm({ open, onClose }: { open: boolean; onClose: () => void }) 
     <Modal
       open={open}
       onClose={close}
-      title={t('expenses.new')}
-      subtitle={t(canApprove ? 'expenses.formSub' : 'expenses.formSubApproval')}
+      title={expense ? t('edits.editExpenseTitle', { code: expense.code }) : t('expenses.new')}
+      subtitle={expense ? undefined : t(canApprove ? 'expenses.formSub' : 'expenses.formSubApproval')}
       footer={
         <>
           <Button variant="secondary" onClick={close}>
@@ -381,13 +525,13 @@ function ExpenseForm({ open, onClose }: { open: boolean; onClose: () => void }) 
           <Input value={f.purpose} maxLength={160} autoFocus onChange={(e) => setF({ ...f, purpose: e.target.value })} placeholder={t('expenses.purposePh')} invalid={!!errors.purpose} />
         </Field>
         <Field label={t('expenses.amount')} required error={errors.amount}>
-          <Input type="number" min={0} value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} placeholder="0" suffix="TZS" invalid={!!errors.amount} className="tabular" />
+          <AmountInput value={f.amount} onValueChange={(v) => setF({ ...f, amount: v })} placeholder="0" suffix="TZS" invalid={!!errors.amount} className="tabular" />
         </Field>
         <Field label={t('expenses.date')} required error={errors.date}>
           <Input type="date" value={f.date} max={isoDay(new Date())} onChange={(e) => setF({ ...f, date: e.target.value })} />
         </Field>
         <Field label={t('expenses.branch')} required>
-          <Select value={f.branchId} disabled={!!scope} onChange={(e) => setF({ ...f, branchId: e.target.value })}>
+          <Select value={f.branchId} disabled={!!scope || !!expense} onChange={(e) => setF({ ...f, branchId: e.target.value })}>
             {branches.map((b) => (
               <option key={b.id} value={b.id}>
                 {b.name}
@@ -397,6 +541,54 @@ function ExpenseForm({ open, onClose }: { open: boolean; onClose: () => void }) 
         </Field>
         <Field label={t('expenses.payee')} error={errors.payee}>
           <Input value={f.payee} onChange={(e) => setF({ ...f, payee: e.target.value })} placeholder={t('expenses.payeePh')} invalid={!!errors.payee} />
+        </Field>
+        <Field label={t('expenses.paidFrom')} required error={errors.paidFrom} className="sm:col-span-2">
+          <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label={t('expenses.paidFrom')}>
+            {(
+              [
+                ['takings', Banknote, t('expenses.fromCash'), dayClosed ? t('expenses.dayClosedNoCash') : t('expenses.cashHave', { amount: num(have.takings) })],
+                ['safe', Vault, t('expenses.fromSafe'), t('expenses.safeHave', { amount: num(have.safe) })],
+              ] as const
+            ).map(([key, Icon, label, hint]) => {
+              const on = f.paidFrom === key
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  role="radio"
+                  aria-checked={on}
+                  onClick={() => {
+                    setF({ ...f, paidFrom: key })
+                    setErrors((x) => ({ ...x, paidFrom: '' }))
+                  }}
+                  className={cn(
+                    'flex cursor-pointer items-start gap-3 rounded-xl border-2 px-3.5 py-3 text-left transition',
+                    on
+                      ? key === 'safe'
+                        ? 'border-amber-500 bg-amber-50'
+                        : 'border-emerald-500 bg-emerald-50'
+                      : errors.paidFrom
+                        ? 'border-red-300 hover:bg-slate-50'
+                        : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50',
+                  )}
+                >
+                  <span className={cn('mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg', key === 'safe' ? 'bg-amber-100 text-amber-700' : 'bg-emerald-100 text-emerald-700')}>
+                    <Icon className="size-4" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-semibold text-slate-900">{label}</span>
+                    <span className={cn('block text-xs', key === 'safe' && amount > have.safe ? 'text-red-600' : 'text-slate-500')}>{hint}</span>
+                  </span>
+                  <span
+                    className={cn(
+                      'mt-1 size-4 shrink-0 rounded-full border-2',
+                      on ? (key === 'safe' ? 'border-amber-500 bg-amber-500 ring-2 ring-white ring-inset' : 'border-emerald-500 bg-emerald-500 ring-2 ring-white ring-inset') : 'border-slate-300',
+                    )}
+                  />
+                </button>
+              )
+            })}
+          </div>
         </Field>
         <Field label={t('expenses.note')} className="sm:col-span-2">
           <Textarea value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} placeholder={t('expenses.notePh')} className="min-h-[64px]" />
@@ -423,6 +615,19 @@ function ExpenseForm({ open, onClose }: { open: boolean; onClose: () => void }) 
             {f.file && <span className="text-xs font-medium text-emerald-600">{t('expenses.attached')}</span>}
           </button>
         </Field>
+        {expense && (
+          <div className="sm:col-span-2">
+            {closedDay && <p className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-[13px] text-amber-800">{t('edits.closedDayNote')}</p>}
+            <ReasonField
+              value={f.reason}
+              onChange={(v) => {
+                setF({ ...f, reason: v })
+                setErrors((x) => ({ ...x, reason: '' }))
+              }}
+              error={errors.reason}
+            />
+          </div>
+        )}
       </div>
     </Modal>
   )

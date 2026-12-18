@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { CheckCircle2, FileText, Minus, Plus, Search, ShoppingCart, Trash2, UserPlus, X } from 'lucide-react'
 import { toast } from '@/lib/alert'
-import { Button, Card, Field, Input, Select } from '@/components/ui/primitives'
+import { groupDigits, Button, Field, Input, Select } from '@/components/ui/primitives'
 import { ConfirmDialog, Modal } from '@/components/ui/overlays'
 import { NoBranchesYet, ProductThumb, payColor, payIcon, useLookups } from '@/components/domain'
 import { useData, branchMin } from '@/store/data'
@@ -43,7 +43,7 @@ export default function Pos() {
   const [saving, setSaving] = useState(false)
   const [done, setDone] = useState<Sale | null>(null)
   const [attach, setAttach] = useState<Attachment | null>(null)
-  const cartRef = useRef<HTMLDivElement>(null)
+  const [cartOpen, setCartOpen] = useState(false)
 
   const qtyOf = (productId: string) => stock.find((s) => s.productId === productId && s.branchId === branchId)?.qty ?? 0
 
@@ -65,7 +65,6 @@ export default function Pos() {
   const disc = Math.max(0, Number(discount) || 0)
   const discError = disc > subtotal && subtotal > 0
   const total = Math.max(0, subtotal - disc)
-  const count = lines.reduce((a, l) => a + l.qty, 0)
 
   const add = (productId: string) => {
     const avail = qtyOf(productId)
@@ -109,6 +108,7 @@ export default function Pos() {
       status,
       attachmentFile: attach?.url ?? null,
     })
+    setCartOpen(false)
     if (status === 'draft') {
       toast.success(t('sales.drafted', { receipt: sale.receiptNo }))
       reset()
@@ -132,7 +132,7 @@ export default function Pos() {
   if (!branches.length) return <NoBranchesYet />
 
   return (
-    <div className="pb-20 lg:pb-0">
+    <div>
       <div className="mb-5 flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
         <div>
           <h1 className="text-[22px] font-semibold tracking-tight text-slate-900 md:text-2xl">{t('sales.posTitle')}</h1>
@@ -157,12 +157,37 @@ export default function Pos() {
         )}
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-[1fr_380px] xl:grid-cols-[1fr_420px]">
-        {/* Products */}
+      <div>
+        {/* Products; the search and the cart button stay at the top while scrolling */}
         <div className="min-w-0">
-          <div className="relative">
-            <Search className="pointer-events-none absolute top-1/2 left-3.5 size-[18px] -translate-y-1/2 text-slate-400" />
-            <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('sales.searchProducts')} className="input h-11 rounded-xl pl-11 text-[15px] shadow-[var(--shadow-card)]" />
+          <div className="sticky top-16 z-10 -mx-1 flex gap-2 bg-canvas/95 px-1 py-2 backdrop-blur">
+            <div className="relative min-w-0 flex-1">
+              <Search className="pointer-events-none absolute top-1/2 left-3.5 size-[18px] -translate-y-1/2 text-slate-400" />
+              <input
+                autoFocus
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                placeholder={t('sales.searchProducts')}
+                className="input h-11 rounded-xl pl-11 text-[15px] shadow-[var(--shadow-card)]"
+              />
+            </div>
+            <button
+              onClick={() => setCartOpen(true)}
+              disabled={!lines.length}
+              className={cn(
+                'flex h-11 shrink-0 cursor-pointer items-center gap-2.5 rounded-xl px-4 text-sm font-semibold shadow-[var(--shadow-card)] transition disabled:cursor-not-allowed',
+                lines.length ? 'bg-navy-900 text-white hover:bg-navy-800' : 'border border-line bg-white text-slate-400',
+              )}
+            >
+              <span className="relative">
+                <ShoppingCart className="size-5" />
+                {lines.length > 0 && (
+                  <span className="absolute -top-2 -right-2.5 grid h-4.5 min-w-4.5 place-items-center rounded-full bg-amber-400 px-1 text-[10.5px] font-bold text-navy-950">{lines.length}</span>
+                )}
+              </span>
+              <span className="hidden sm:inline">{t('sales.cart')}</span>
+              {lines.length > 0 && <span className="tabular border-l border-white/25 pl-2.5">{tzs(total)}</span>}
+            </button>
           </div>
           <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
             {[{ id: 'all', name: { sw: t('sales.allCategories'), en: t('sales.allCategories') } }, ...shownCats].map((c) => (
@@ -179,7 +204,7 @@ export default function Pos() {
             ))}
           </div>
 
-          <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
+          <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
             {list.map((p) => {
               const avail = qtyOf(p.id)
               const inCart = cart.find((c) => c.productId === p.id)?.qty ?? 0
@@ -196,7 +221,6 @@ export default function Pos() {
                   {inCart > 0 && <span className="absolute top-2.5 right-2.5 grid h-5 min-w-5 place-items-center rounded-full bg-navy-900 px-1.5 text-[11px] font-bold text-white">{inCart}</span>}
                   <ProductThumb product={p} />
                   <p className="mt-2.5 line-clamp-2 min-h-[2.5rem] text-[13px] leading-snug font-medium text-slate-800">{p.name}</p>
-                  <p className="mt-0.5 font-mono text-[11px] text-slate-400">{p.sku}</p>
                   <div className="mt-2 flex items-end justify-between gap-1">
                     <p className="text-[14px] font-semibold text-navy-900">{tzs(p.sellPrice)}</p>
                   </div>
@@ -209,23 +233,48 @@ export default function Pos() {
           </div>
           {list.length === 0 && <p className="py-16 text-center text-sm text-slate-500">{here.length === 0 ? t('sales.noStockHere') : t('common.noResults')}</p>}
         </div>
+      </div>
 
-        {/* Cart */}
-        <div ref={cartRef} className="lg:sticky lg:top-24 lg:self-start">
-          <Card className="flex flex-col lg:max-h-[calc(100vh-7.5rem)]">
-            <div className="flex items-center justify-between border-b border-line px-5 py-4">
-              <div className="flex items-center gap-2">
-                <ShoppingCart className="size-[18px] text-navy-700" />
-                <h3 className="text-[15px] font-semibold text-slate-900">{t('sales.cart')}</h3>
-                {count > 0 && <span className="rounded-full bg-navy-50 px-2 py-0.5 text-xs font-semibold text-navy-800">{t('sales.itemsInCart', { n: lines.length })}</span>}
-              </div>
-              {cart.length > 0 && (
-                <button onClick={() => setCart([])} className="cursor-pointer text-xs font-medium text-red-600 hover:underline">
-                  {t('sales.clearCart')}
-                </button>
-              )}
-            </div>
-
+      {/* Cart and checkout: a popup in the middle of the screen */}
+      <Modal
+        open={cartOpen && lines.length > 0}
+        onClose={() => setCartOpen(false)}
+        centered
+        size="lg"
+        title={
+          <span className="flex items-center gap-2">
+            <ShoppingCart className="size-5 text-navy-800" />
+            {t('sales.cart')}
+            <span className="rounded-full bg-navy-50 px-2 py-0.5 text-xs font-semibold text-navy-800">{t('sales.itemsInCart', { n: lines.length })}</span>
+          </span>
+        }
+        subtitle={
+          <button
+            onClick={() => {
+              setCart([])
+              setCartOpen(false)
+            }}
+            className="cursor-pointer text-xs font-medium text-red-600 underline-offset-2 hover:underline"
+          >
+            {t('sales.clearCart')}
+          </button>
+        }
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setCartOpen(false)}>
+              {t('sales.addMore')}
+            </Button>
+            <Button variant="secondary" icon={FileText} disabled={!lines.length || saving} loading={saving} onClick={saveDraft}>
+              {t('sales.saveDraft')}
+            </Button>
+            <Button variant="success" size="lg" icon={CheckCircle2} disabled={!lines.length || discError || lines.some((l) => !l.price)} onClick={() => setConfirm(true)}>
+              {t('sales.complete')} · {tzs(total)}
+            </Button>
+          </>
+        }
+      >
+        <div className="-mx-6 -my-5 grid md:grid-cols-[1fr_300px]">
+          <div className="min-w-0 border-line md:border-r">
             {/* Customer */}
             <div className="border-b border-line px-5 py-3.5">
               <label className="label">{t('sales.customer')}</label>
@@ -299,86 +348,64 @@ export default function Pos() {
                 </ul>
               )}
             </div>
-
-            <div className="space-y-3.5 border-t border-line bg-slate-50/50 px-5 py-4">
-              <div className="space-y-2 text-[13px]">
-                <div className="flex justify-between text-slate-600">
-                  <span>{t('sales.subtotal')}</span>
-                  <span className="tabular font-medium text-slate-900">{tzs(subtotal)}</span>
-                </div>
-                <div className="flex items-center justify-between gap-3 text-slate-600">
-                  <span>{t('sales.discount')}</span>
-                  <input
-                    value={discount}
-                    onChange={(e) => setDiscount(e.target.value.replace(/\D/g, ''))}
-                    placeholder="0"
-                    className={cn('input tabular h-8 w-32 text-right', discError && 'border-red-400')}
-                  />
-                </div>
-                {discError && <p className="text-right text-xs text-red-600">{t('sales.exceedsDiscount')}</p>}
-                <div className="flex items-baseline justify-between border-t border-dashed border-slate-200 pt-2.5">
-                  <span className="text-sm font-semibold text-slate-900">{t('sales.totalDue')}</span>
-                  <span className="tabular text-xl font-bold text-navy-900">{tzs(total)}</span>
-                </div>
+          </div>
+          <div className="space-y-3.5 border-t border-line bg-slate-50/50 px-5 py-4 md:border-t-0">
+            <div className="space-y-2 text-[13px]">
+              <div className="flex justify-between text-slate-600">
+                <span>{t('sales.subtotal')}</span>
+                <span className="tabular font-medium text-slate-900">{tzs(subtotal)}</span>
               </div>
-
-              <div>
-                <p className="label">{t('sales.paymentMethod')}</p>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {METHODS.map((m) => {
-                    const Icon = payIcon[m]
-                    return (
-                      <button
-                        key={m}
-                        onClick={() => setMethod(m)}
-                        className={cn(
-                          'flex cursor-pointer flex-col items-center gap-1 rounded-lg border px-1 py-2 text-[11.5px] font-medium transition',
-                          method === m ? 'border-navy-700 bg-navy-50 text-navy-900 ring-1 ring-navy-700' : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300',
-                        )}
-                      >
-                        <Icon className={cn('size-4', payColor[m])} />
-                        {t(`payment.${m}`)}
-                      </button>
-                    )
-                  })}
-                </div>
-                {method !== 'cash' && (
-                  <Input className="mt-2 h-9" value={reference} onChange={(e) => setReference(e.target.value.toUpperCase())} placeholder={`${t('sales.reference')} · ${t('sales.referencePh')}`} />
-                )}
+              <div className="flex items-center justify-between gap-3 text-slate-600">
+                <span>{t('sales.discount')}</span>
+                <input
+                  value={groupDigits(discount)}
+                  onChange={(e) => setDiscount(e.target.value.replace(/\D/g, ''))}
+                  inputMode="numeric"
+                  placeholder="0"
+                  className={cn('input tabular h-8 w-32 text-right', discError && 'border-red-400')}
+                />
               </div>
-
-              <div>
-                <p className="label">
-                  {t('sales.attachment')} <span className="font-normal text-slate-400">· {t('common.optional')}</span>
-                </p>
-                <AttachmentPicker value={attach} onChange={setAttach} />
-              </div>
-
-              <div className="grid grid-cols-[auto_1fr] gap-2">
-                <Button variant="secondary" icon={FileText} disabled={!lines.length || saving} loading={saving} onClick={saveDraft}>
-                  {t('sales.saveDraft')}
-                </Button>
-                <Button variant="success" size="lg" icon={CheckCircle2} disabled={!lines.length || discError || lines.some((l) => !l.price)} onClick={() => setConfirm(true)}>
-                  {t('sales.complete')}
-                </Button>
+              {discError && <p className="text-right text-xs text-red-600">{t('sales.exceedsDiscount')}</p>}
+              <div className="flex items-baseline justify-between border-t border-dashed border-slate-200 pt-2.5">
+                <span className="text-sm font-semibold text-slate-900">{t('sales.totalDue')}</span>
+                <span className="tabular text-xl font-bold text-navy-900">{tzs(total)}</span>
               </div>
             </div>
-          </Card>
-        </div>
-      </div>
 
-      {/* Mobile cart bar */}
-      {lines.length > 0 && (
-        <button
-          onClick={() => cartRef.current?.scrollIntoView({ behavior: 'smooth' })}
-          className="fixed inset-x-4 bottom-4 z-20 flex cursor-pointer items-center justify-between rounded-xl bg-navy-900 px-5 py-3.5 text-white shadow-[var(--shadow-pop)] lg:hidden"
-        >
-          <span className="flex items-center gap-2 text-sm font-medium">
-            <ShoppingCart className="size-4" /> {t('sales.cart')} · {t('sales.itemsInCart', { n: lines.length })}
-          </span>
-          <span className="tabular font-semibold">{tzs(total)}</span>
-        </button>
-      )}
+            <div>
+              <p className="label">{t('sales.paymentMethod')}</p>
+              <div className="grid grid-cols-3 gap-1.5">
+                {METHODS.map((m) => {
+                  const Icon = payIcon[m]
+                  return (
+                    <button
+                      key={m}
+                      onClick={() => setMethod(m)}
+                      className={cn(
+                        'flex cursor-pointer flex-col items-center gap-1 rounded-lg border px-1 py-2 text-[11.5px] font-medium transition',
+                        method === m ? 'border-navy-700 bg-navy-50 text-navy-900 ring-1 ring-navy-700' : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300',
+                      )}
+                    >
+                      <Icon className={cn('size-4', payColor[m])} />
+                      {t(`payment.${m}`)}
+                    </button>
+                  )
+                })}
+              </div>
+              {method !== 'cash' && (
+                <Input className="mt-2 h-9" value={reference} onChange={(e) => setReference(e.target.value.toUpperCase())} placeholder={`${t('sales.reference')} · ${t('sales.referencePh')}`} />
+              )}
+            </div>
+
+            <div>
+              <p className="label">
+                {t('sales.attachment')} <span className="font-normal text-slate-400">· {t('common.optional')}</span>
+              </p>
+              <AttachmentPicker value={attach} onChange={setAttach} />
+            </div>
+          </div>
+        </div>
+      </Modal>
 
       <ConfirmDialog
         open={confirm}

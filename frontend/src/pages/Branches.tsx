@@ -2,8 +2,9 @@ import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { Eye, Pencil, Plus, Store } from 'lucide-react'
+import { Store as HdrStore } from 'lucide-react'
 import { toast } from '@/lib/alert'
-import { Badge, Button, Card, EmptyState, Field, Input, PageHeader, Select } from '@/components/ui/primitives'
+import { Badge, Button, Card, EmptyState, Field, Input, PageHeader, Select, CardHeader } from '@/components/ui/primitives'
 import { DataTable, type Column } from '@/components/ui/DataTable'
 import { fieldErrors, toastError } from '@/lib/errors'
 import { Modal } from '@/components/ui/overlays'
@@ -30,7 +31,14 @@ export function useBranchStats() {
         const st = stock.filter((s) => s.branchId === b.id)
         const value = st.reduce((a, s) => a + s.qty * (products.find((p) => p.id === s.productId)?.buyPrice ?? 0), 0)
         const productCount = st.filter((s) => s.qty > 0).length
-        const low = st.filter((s) => s.qty <= branchMin(products.find((p) => p.id === s.productId)!, b.id)).length
+        const low = st.filter(
+          (s) =>
+            s.qty <=
+            branchMin(
+              products.find((p) => p.id === s.productId)!,
+              b.id,
+            ),
+        ).length
         return [b.id, { month, delta: pct(month, prev), value, productCount, low, share: all ? (month / all) * 100 : 0 }]
       }),
     )
@@ -65,9 +73,22 @@ export default function Branches() {
       sortValue: (b) => b.name,
     },
     { key: 'location', header: t('branches.location'), render: (b) => `${b.location}, ${b.region}`, sortValue: (b) => `${b.region} ${b.location}`, hideBelow: 'md' },
-    { key: 'manager', header: t('branches.manager'), render: (b) => users.find((u) => u.id === b.managerId)?.name ?? <span className="text-slate-400">{t('branches.noManager')}</span>, sortValue: (b) => users.find((u) => u.id === b.managerId)?.name ?? '', hideBelow: 'lg' },
+    {
+      key: 'manager',
+      header: t('branches.manager'),
+      render: (b) => users.find((u) => u.id === b.managerId)?.name ?? <span className="text-slate-400">{t('branches.noManager')}</span>,
+      sortValue: (b) => users.find((u) => u.id === b.managerId)?.name ?? '',
+      hideBelow: 'lg',
+    },
     { key: 'phone', header: t('common.phone'), render: (b) => b.phone || <span className="text-slate-300">—</span>, hideBelow: '2xl' },
-    { key: 'month', header: t('branches.monthSales'), align: 'right', render: (b) => <span className="font-medium text-slate-900">{tzs(stats.get(b.id)?.month ?? 0)}</span>, sortValue: (b) => stats.get(b.id)?.month ?? 0, hideBelow: 'sm' },
+    {
+      key: 'month',
+      header: t('branches.monthSales'),
+      align: 'right',
+      render: (b) => <span className="font-medium text-slate-900">{tzs(stats.get(b.id)?.month ?? 0)}</span>,
+      sortValue: (b) => stats.get(b.id)?.month ?? 0,
+      hideBelow: 'sm',
+    },
     { key: 'status', header: t('branches.status'), render: (b) => <Badge tone={b.status === 'active' ? 'green' : 'neutral'}>{t(`branches.${b.status}`)}</Badge>, sortValue: (b) => b.status },
     {
       key: 'actions',
@@ -76,11 +97,21 @@ export default function Branches() {
       render: (b) => (
         <div className="flex justify-end gap-1" onClick={(e) => e.stopPropagation()}>
           {isAdmin && (
-            <button title={t('common.edit')} aria-label={t('common.edit')} onClick={() => setEditing(b)} className="grid size-8 cursor-pointer place-items-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-800">
+            <button
+              title={t('common.edit')}
+              aria-label={t('common.edit')}
+              onClick={() => setEditing(b)}
+              className="grid size-8 cursor-pointer place-items-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-800"
+            >
               <Pencil className="size-4" />
             </button>
           )}
-          <button title={t('branches.view')} aria-label={t('branches.view')} onClick={() => navigate(`/branches/${b.id}`)} className="grid size-8 cursor-pointer place-items-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-800">
+          <button
+            title={t('branches.view')}
+            aria-label={t('branches.view')}
+            onClick={() => navigate(`/branches/${b.id}`)}
+            className="grid size-8 cursor-pointer place-items-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-800"
+          >
             <Eye className="size-4" />
           </button>
         </div>
@@ -108,13 +139,20 @@ export default function Branches() {
             icon={Store}
             title={t('empty.noBranchesTitle')}
             text={isAdmin ? t('branches.firstHint') : t('empty.noBranchesStaff')}
-            action={isAdmin ? <Button icon={Plus} onClick={() => setEditing('new')}>{t('branches.new')}</Button> : undefined}
+            action={
+              isAdmin ? (
+                <Button icon={Plus} onClick={() => setEditing('new')}>
+                  {t('branches.new')}
+                </Button>
+              ) : undefined
+            }
           />
         </div>
       )}
 
       {branches.length > 0 && (
         <Card>
+          <CardHeader tone="navy" icon={HdrStore} title={t('nav.branches')} subtitle={t('reports.rowCount', { count: ordered.length })} />
           <DataTable rows={ordered} columns={columns} rowKey={(b) => b.id} onRowClick={(b) => navigate(`/branches/${b.id}`)} pageSize={15} serial />
         </Card>
       )}
@@ -175,8 +213,12 @@ function BranchModal({ branch, onClose }: { branch: Branch | null; onClose: () =
       title={branch ? t('branches.edit') : t('branches.new')}
       footer={
         <>
-          <Button variant="secondary" onClick={onClose}>{t('common.cancel')}</Button>
-          <Button onClick={submit} loading={busy}>{t('common.save')}</Button>
+          <Button variant="secondary" onClick={onClose}>
+            {t('common.cancel')}
+          </Button>
+          <Button onClick={submit} loading={busy}>
+            {t('common.save')}
+          </Button>
         </>
       }
     >
@@ -200,7 +242,9 @@ function BranchModal({ branch, onClose }: { branch: Branch | null; onClose: () =
           <Select value={f.managerId} onChange={(e) => setF({ ...f, managerId: e.target.value })}>
             <option value="">{t('branches.noManager')}</option>
             {managers.map((u) => (
-              <option key={u.id} value={u.id}>{u.name}</option>
+              <option key={u.id} value={u.id}>
+                {u.name}
+              </option>
             ))}
           </Select>
         </Field>

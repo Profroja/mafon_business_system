@@ -196,7 +196,9 @@ export interface Expense {
   recordedBy: string
   hasReceipt: boolean
   receiptUrl: string | null
-  /** 'takings' = paid in cash from the day's sales (reduces cash on hand); 'office' = paid by the office/bank */
+  /** where the money came from: 'takings' = the day's cash sales (lowers that day's cash on hand);
+   *  'safe' = the cash kept in the branch safe (lowers the safe instead); 'office' = older records, counted like takings */
+  paidFrom: 'takings' | 'safe' | 'office'
 }
 
 export interface StockCount {
@@ -260,4 +262,21 @@ export interface CompanySettings {
   outOfStockAlerts: boolean
   lowStockThresholdPct: number
   notifyEmail: boolean
+}
+
+/** One change to a recorded sale or expense (edit or delete), with the reason given */
+export interface EditLog {
+  id: string
+  kind: 'sale' | 'expense'
+  recordId: string
+  /** receipt number or expense code */
+  code: string
+  branchId: string
+  action: 'edit' | 'delete'
+  reason: string
+  by: string
+  /** the record before and after the change (after is empty for a delete) */
+  before: Record<string, unknown>
+  after: Record<string, unknown>
+  createdAt: string
 }

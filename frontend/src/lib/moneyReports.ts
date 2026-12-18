@@ -25,20 +25,13 @@ export function productsSoldTable(t: TFunction, L: Lookups, sales: Sale[], withB
     }
   const lines = [...map.values()].sort((a, b) => (withBranch ? (L.branch(a.b)?.name ?? '').localeCompare(L.branch(b.b)?.name ?? '') : 0) || b.amount - a.amount)
   const discount = sales.reduce((a, s) => a + s.items.reduce((b, i) => b + i.qty * i.price, 0) - s.total, 0)
-  const rows: Cell[][] = lines.map((x) => [
-    ...(withBranch ? [L.branch(x.b)?.name ?? ''] : []),
-    L.product(x.p)?.sku ?? '',
-    L.product(x.p)?.name ?? '',
-    x.qty,
-    x.qty ? Math.round(x.amount / x.qty) : 0,
-    x.amount,
-  ])
-  if (discount > 0) rows.push([...(withBranch ? [''] : []), '', t('closing.discount'), '', '', { v: -discount, tone: 'red' }])
+  const rows: Cell[][] = lines.map((x) => [...(withBranch ? [L.branch(x.b)?.name ?? ''] : []), L.product(x.p)?.name ?? '', x.qty, x.qty ? Math.round(x.amount / x.qty) : 0, x.amount])
+  if (discount > 0) rows.push([...(withBranch ? [''] : []), t('closing.discount'), '', '', { v: -discount, tone: 'red' }])
   return {
-    headers: [...(withBranch ? [t('common.branch')] : []), 'SKU', t('closing.particular'), t('closing.qty'), t('closing.unitPrice'), t('closing.amount')],
-    align: [...(withBranch ? ['l' as const] : []), 'l', 'l', 'r', 'r', 'r'],
+    headers: [...(withBranch ? [t('common.branch')] : []), t('closing.particular'), t('closing.qty'), t('closing.unitPrice'), t('closing.amount')],
+    align: [...(withBranch ? ['l' as const] : []), 'l', 'r', 'r', 'r'],
     rows,
-    foot: [...(withBranch ? [''] : []), '', t('closing.totalSales'), lines.reduce((a, x) => a + x.qty, 0), '', sales.reduce((a, s) => a + s.total, 0)],
+    foot: [...(withBranch ? [''] : []), t('closing.totalSales'), lines.reduce((a, x) => a + x.qty, 0), '', sales.reduce((a, s) => a + s.total, 0)],
     empty: t('closing.noSales'),
   }
 }
@@ -47,10 +40,26 @@ export function productsSoldTable(t: TFunction, L: Lookups, sales: Sale[], withB
 export function expensesTable(t: TFunction, L: Lookups, expenses: Expense[], opts: { withBranch: boolean; withDate: boolean }): ReportTable {
   const list = [...expenses].sort((a, b) => a.date.localeCompare(b.date))
   return {
-    headers: [...(opts.withDate ? [t('common.date')] : []), t('expenses.code'), t('closing.purpose'), ...(opts.withBranch ? [t('common.branch')] : []), t('expenses.payee'), t('closing.amount')],
-    align: [...(opts.withDate ? ['l' as const] : []), 'l', 'l', ...(opts.withBranch ? ['l' as const] : []), 'l', 'r'],
-    rows: list.map((e) => [...(opts.withDate ? [fmtDate(e.date)] : []), e.code, expensePurpose(e, t), ...(opts.withBranch ? [L.branch(e.branchId)?.name ?? ''] : []), e.payee || '—', e.amount]),
-    foot: [...(opts.withDate ? [''] : []), '', t('closing.totalExpenses'), ...(opts.withBranch ? [''] : []), '', list.reduce((a, e) => a + e.amount, 0)],
+    headers: [
+      ...(opts.withDate ? [t('common.date')] : []),
+      t('expenses.code'),
+      t('closing.purpose'),
+      ...(opts.withBranch ? [t('common.branch')] : []),
+      t('expenses.payee'),
+      t('expenses.paidFrom'),
+      t('closing.amount'),
+    ],
+    align: [...(opts.withDate ? ['l' as const] : []), 'l', 'l', ...(opts.withBranch ? ['l' as const] : []), 'l', 'l', 'r'],
+    rows: list.map((e) => [
+      ...(opts.withDate ? [fmtDate(e.date)] : []),
+      e.code,
+      expensePurpose(e, t),
+      ...(opts.withBranch ? [L.branch(e.branchId)?.name ?? ''] : []),
+      e.payee || '—',
+      e.paidFrom === 'safe' ? { v: t('expenses.fromSafe'), tone: 'orange' as const } : t('expenses.fromCash'),
+      e.amount,
+    ]),
+    foot: [...(opts.withDate ? [''] : []), '', t('closing.totalExpenses'), ...(opts.withBranch ? [''] : []), '', '', list.reduce((a, e) => a + e.amount, 0)],
     empty: t('closing.noExpenses'),
   }
 }
@@ -67,16 +76,23 @@ export function moneySummary(t: TFunction, m: Pick<DayMoney, 'total' | 'expenseT
 }
 
 /** One day's money for every branch shown, with what was sold and what was paid out */
-export function dailyMoneyDoc(t: TFunction, L: Lookups, day: string, where: string, rows: { name: string; m: DayMoney }[]): ReportDoc {
+/** where the cash went when the days were closed: kept in the safe, taken to the bank */
+type SafeRow = { kept: number; deposited: number }
+
+export function dailyMoneyDoc(t: TFunction, L: Lookups, day: string, where: string, rows: { name: string; m: DayMoney; safe?: SafeRow }[], toDay?: string, firstHeader?: string): ReportDoc {
+  const withSafe = rows.some((r) => r.safe)
+  const st = rows.reduce((a, r) => ({ kept: a.kept + (r.safe?.kept ?? 0), deposited: a.deposited + (r.safe?.deposited ?? 0) }), { kept: 0, deposited: 0 })
   const total = sumMoney(rows.map((r) => r.m))
   const many = rows.length > 1
+  const span = toDay && toDay !== day
+  const when = span ? `${longDay(day)} – ${longDay(toDay)}` : longDay(day)
   return {
-    file: `mafon-daily-report-${day}`,
+    file: span ? `mafon-money-report-${day}_${toDay}` : `mafon-daily-report-${day}`,
     title: t('report.dailyTitle'),
-    subtitle: `${where} · ${longDay(day)}`,
+    subtitle: `${where} · ${when}`,
     meta: [
       { label: t('report.branch'), value: where },
-      { label: t('report.day'), value: longDay(day) },
+      { label: span ? t('report.period') : t('report.day'), value: when },
     ],
     summary: moneySummary(t, total),
     sections: [
@@ -84,9 +100,27 @@ export function dailyMoneyDoc(t: TFunction, L: Lookups, day: string, where: stri
         title: t('cashflow.title'),
         tables: [
           {
-            headers: [t('common.branch'), t('report.receipts'), t('cashflow.takings'), t('nav.expenses'), t('cashflow.bank'), t('cashflow.lipaNamba'), t('closing.cashOnHand')],
-            align: ['l', 'r', 'r', 'r', 'r', 'r', 'r'],
-            rows: rows.map(({ name, m }) => [name, m.sales.length, m.total, m.expenseTotal, m.bank, m.lipaNamba, red(m.cashOnHand)]),
+            headers: [
+              firstHeader ?? t('common.branch'),
+              t('report.receipts'),
+              t('cashflow.takings'),
+              t('nav.expenses'),
+              t('cashflow.bank'),
+              t('cashflow.lipaNamba'),
+              t('closing.cashOnHand'),
+              ...(withSafe ? [t('closing.keptInSafe'), t('closing.deposited')] : []),
+            ],
+            align: ['l', 'r', 'r', 'r', 'r', 'r', 'r', ...(withSafe ? (['r', 'r'] as const) : [])],
+            rows: rows.map(({ name, m, safe }) => [
+              name,
+              m.sales.length,
+              m.total,
+              m.expenseTotal,
+              m.bank,
+              m.lipaNamba,
+              red(m.cashOnHand),
+              ...(withSafe ? [red(safe?.kept ?? 0), safe?.deposited ?? 0] : []),
+            ]),
             foot: [
               many ? t('dashboard.overall') : t('common.total'),
               rows.reduce((a, r) => a + r.m.sales.length, 0),
@@ -95,6 +129,7 @@ export function dailyMoneyDoc(t: TFunction, L: Lookups, day: string, where: stri
               total.bank,
               total.lipaNamba,
               red(total.cashOnHand),
+              ...(withSafe ? [red(st.kept), st.deposited] : []),
             ],
           },
         ],

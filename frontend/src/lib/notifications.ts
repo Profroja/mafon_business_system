@@ -38,22 +38,54 @@ export function useNotifications(): AppNotification[] {
       if (!p) continue
       const min = branchMin(p, s.branchId) * (settings.lowStockThresholdPct / 100)
       if (s.qty === 0 && settings.outOfStockAlerts)
-        list.push({ id: `out-${p.id}-${s.branchId}`, kind: 'out', productId: p.id, branchId: s.branchId, at: today.toISOString(), link: `/inventory?q=${encodeURIComponent(p.sku)}`, params: { product: p.name, branch: bname(s.branchId) } })
+        list.push({
+          id: `out-${p.id}-${s.branchId}`,
+          kind: 'out',
+          productId: p.id,
+          branchId: s.branchId,
+          at: today.toISOString(),
+          link: `/inventory?q=${encodeURIComponent(p.name)}`,
+          params: { product: p.name, branch: bname(s.branchId) },
+        })
       else if (s.qty > 0 && s.qty <= min && settings.lowStockAlerts)
-        list.push({ id: `low-${p.id}-${s.branchId}`, kind: 'low', productId: p.id, branchId: s.branchId, at: today.toISOString(), link: `/inventory?q=${encodeURIComponent(p.sku)}`, params: { product: p.name, branch: bname(s.branchId), qty: s.qty } })
+        list.push({
+          id: `low-${p.id}-${s.branchId}`,
+          kind: 'low',
+          productId: p.id,
+          branchId: s.branchId,
+          at: today.toISOString(),
+          link: `/inventory?q=${encodeURIComponent(p.name)}`,
+          params: { product: p.name, branch: bname(s.branchId), qty: s.qty },
+        })
     }
     if (abilities.approve(user.role) || user.role === 'storekeeper') {
       for (const t of transfers) {
         if (t.status !== 'pending') continue
         if (scope && t.fromBranchId !== scope && t.toBranchId !== scope) continue
-        list.push({ id: `trf-${t.id}`, kind: 'transfer', branchId: t.toBranchId, refId: t.id, at: t.date, link: '/transfers', params: { code: t.code, from: bname(t.fromBranchId), to: bname(t.toBranchId) } })
+        list.push({
+          id: `trf-${t.id}`,
+          kind: 'transfer',
+          branchId: t.toBranchId,
+          refId: t.id,
+          at: t.date,
+          link: '/transfers',
+          params: { code: t.code, from: bname(t.fromBranchId), to: bname(t.toBranchId) },
+        })
       }
     }
     if (abilities.approve(user.role)) {
       for (const e of expenses) {
         if (e.status !== 'pending') continue
         if (scope && e.branchId !== scope) continue
-        list.push({ id: `exp-${e.id}`, kind: 'expense', branchId: e.branchId, refId: e.id, at: e.date, link: '/expenses', params: { code: e.code, branch: bname(e.branchId), amount: e.amount.toLocaleString('en-US') } })
+        list.push({
+          id: `exp-${e.id}`,
+          kind: 'expense',
+          branchId: e.branchId,
+          refId: e.id,
+          at: e.date,
+          link: '/expenses',
+          params: { code: e.code, branch: bname(e.branchId), amount: e.amount.toLocaleString('en-US') },
+        })
       }
     }
     if (abilities.verifyClosing(user.role) || user.role === 'auditor') {

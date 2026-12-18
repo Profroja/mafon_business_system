@@ -41,11 +41,12 @@ def day_money(branch, day: date) -> dict:
             bank += s.total
         elif s.payment_method in LIPA_NAMBA:
             lipa += s.total
-    # Only approved expenses count; pending ones wait for the manager's decision
+    # Only approved expenses paid out of the day's cash count; pending ones wait for the manager's decision,
+    # and expenses paid from the safe lower the safe instead
     expense_total = sum(
         Expense.objects.filter(
             branch=branch, date__date=day, status=Expense.Status.APPROVED
-        ).values_list('amount', flat=True)
+        ).exclude(paid_from=Expense.PaidFrom.SAFE).values_list('amount', flat=True)
     )
     return {
         'total': total,
@@ -56,8 +57,9 @@ def day_money(branch, day: date) -> dict:
     }
 
 
-def safe_balance(branch, exclude_remittance=None) -> int:
-    """Cash in the branch safe: what closed days put in (cash on hand not banked) minus what was taken out since."""
+def safe_balance(branch, exclude_remittance=None, exclude_expense=None) -> int:
+    """Cash in the branch safe: what closed days put in (cash on hand not banked) minus what was taken out since
+    (older cash-out records, and approved expenses paid from the safe)."""
     from django.db.models import F, Sum
 
     from .models import Remittance
@@ -66,4 +68,29 @@ def safe_balance(branch, exclude_remittance=None) -> int:
     out = Remittance.objects.filter(branch=branch)
     if exclude_remittance is not None:
         out = out.exclude(pk=exclude_remittance)
-    return kept - (out.aggregate(v=Sum('amount'))['v'] or 0)
+    spent = Expense.objects.filter(branch=branch, status=Expense.Status.APPROVED, paid_from=Expense.PaidFrom.SAFE)
+    if exclude_expense is not None:
+        spent = spent.exclude(pk=exclude_expense)
+    return kept - (out.aggregate(v=Sum('amount'))['v'] or 0) - (spent.aggregate(v=Sum('amount'))['v'] or 0)
+
+
+def assert_safe_covers(branch, amount, exclude_expense=None):
+    """An expense paid from the safe cannot be more than the cash in it."""
+    have = safe_balance(branch, exclude_expense=exclude_expense)
+    if amount > have:
+        raise BusinessError(
+            f'The safe at {branch.name} has only {have:,} TZS.',
+            code='safe_short',
+            params={'branch': branch.name, 'available': have},
+        )
+
+
+def refresh_closing(branch, day: date):
+    """A sale or expense of a closed day was edited or deleted: bring that day's closing figures up to date."""
+    closing = DailyClosing.objects.filter(branch=branch, day=day).first()
+    if closing is None:
+        return
+    m = day_money(branch, day)
+    for k, v in m.items():
+        setattr(closing, k, v)
+    closing.save(update_fields=[*m.keys(), 'updated_at'])

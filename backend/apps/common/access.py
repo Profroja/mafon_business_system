@@ -65,11 +65,6 @@ def can_approve(user) -> bool:
     return user.role in ('admin', 'branch_manager', 'accountant')
 
 
-def can_delete_expense(user) -> bool:
-    """General Manager (any branch) and branch managers (own branch, enforced by the queryset scope)."""
-    return user.role in ('admin', 'branch_manager') and can_write(user, 'expenses')
-
-
 def can_verify_closing(user) -> bool:
     """Only the accountant reviews and confirms a branch's daily closing."""
     return user.role == 'accountant'
@@ -90,3 +85,9 @@ def sees_costs(user) -> bool:
 def scope_branch(user):
     """None means all branches; otherwise the only branch id this user may touch."""
     return None if company_wide(user) else user.branch_id
+
+
+def can_edit_records(user) -> bool:
+    """The General Manager (any branch) and Supervisors (own branch, by the queryset scope) may edit or delete
+    recorded sales and expenses at any time, without approval, giving a reason that is kept in the change log."""
+    return getattr(user, 'role', None) in ('admin', 'branch_manager')

@@ -1,4 +1,24 @@
-import { Banknote, Building2, Cable, Cylinder, DoorClosed, Flame, Hammer, House, Layers, Package, Ruler, Smartphone, Wrench, Columns3, Plus, Store, Warehouse, type LucideIcon } from 'lucide-react'
+import {
+  Banknote,
+  Building2,
+  Cable,
+  Cylinder,
+  DoorClosed,
+  Flame,
+  Hammer,
+  House,
+  Layers,
+  Package,
+  Ruler,
+  Smartphone,
+  Wrench,
+  Columns3,
+  Plus,
+  Store,
+  Vault,
+  Warehouse,
+  type LucideIcon,
+} from 'lucide-react'
 import { useNavigate } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { Badge, Button, EmptyState, type Tone } from './ui/primitives'
@@ -19,7 +39,14 @@ const categoryIcons: Record<string, LucideIcon> = {
   cable: Cable,
   door: DoorClosed,
 }
-const categoryTints = ['bg-navy-50 text-navy-700', 'bg-sky-50 text-sky-700', 'bg-slate-100 text-slate-700', 'bg-amber-50 text-amber-700', 'bg-emerald-50 text-emerald-700', 'bg-violet-50 text-violet-700']
+const categoryTints = [
+  'bg-navy-50 text-navy-700',
+  'bg-sky-50 text-sky-700',
+  'bg-slate-100 text-slate-700',
+  'bg-amber-50 text-amber-700',
+  'bg-emerald-50 text-emerald-700',
+  'bg-violet-50 text-violet-700',
+]
 
 export function ProductThumb({ product, size = 'md' }: { product: Product; size?: 'sm' | 'md' | 'lg' }) {
   const category = useData((s) => s.categories.find((c) => c.id === product.categoryId))
@@ -60,9 +87,13 @@ export function SaleStatusBadge({ status }: { status: Sale['status'] }) {
 }
 
 export const transferTone: Record<TransferStatus, Tone> = { pending: 'orange', approved: 'blue', shipped: 'violet', received: 'green', rejected: 'red' }
-export function TransferBadge({ status }: { status: TransferStatus }) {
+export function TransferBadge({ status, className }: { status: TransferStatus; className?: string }) {
   const { t } = useTranslation()
-  return <Badge tone={transferTone[status]}>{t(`transferStatus.${status}`)}</Badge>
+  return (
+    <Badge tone={transferTone[status]} className={className}>
+      {t(`transferStatus.${status}`)}
+    </Badge>
+  )
 }
 
 /** An expense's purpose; older records fall back to their fixed type */
@@ -88,6 +119,20 @@ export function ExpenseStatusBadge({ status }: { status: Expense['status'] }) {
   const { t } = useTranslation()
   const tone: Tone = status === 'approved' ? 'green' : status === 'pending' ? 'orange' : 'red'
   return <Badge tone={tone}>{t(`expenseStatus.${status}`)}</Badge>
+}
+
+/** Where an expense's money came from: the day's cash, or the safe */
+export function PaidFromPill({ from }: { from: Expense['paidFrom'] }) {
+  const { t } = useTranslation()
+  const safe = from === 'safe'
+  return (
+    <span
+      className={cn('inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11.5px] font-semibold whitespace-nowrap', safe ? 'bg-amber-50 text-amber-800' : 'bg-emerald-50 text-emerald-800')}
+    >
+      {safe ? <Vault className="size-3" /> : <Banknote className="size-3" />}
+      {t(safe ? 'expenses.fromSafe' : 'expenses.fromCash')}
+    </span>
+  )
 }
 
 const payIcon: Record<PaymentMethod, LucideIcon> = { cash: Banknote, mpesa: Smartphone, tigopesa: Smartphone, airtel: Smartphone, bank: Building2 }
@@ -151,7 +196,13 @@ export function NoBranchesYet({ title, text }: { title?: string; text?: string }
         icon={Store}
         title={title ?? t('empty.noBranchesTitle')}
         text={text ?? (user?.role === 'admin' ? t('empty.noBranchesAdmin') : t('empty.noBranchesStaff'))}
-        action={user?.role === 'admin' ? <Button icon={Plus} onClick={() => navigate('/branches')}>{t('branches.new')}</Button> : undefined}
+        action={
+          user?.role === 'admin' ? (
+            <Button icon={Plus} onClick={() => navigate('/branches')}>
+              {t('branches.new')}
+            </Button>
+          ) : undefined
+        }
       />
     </div>
   )

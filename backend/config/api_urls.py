@@ -2,6 +2,7 @@ from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
 from apps.accounts import views as accounts
+from apps.common.editlog import EditLogViewSet
 from apps.finance import views as finance
 from apps.inventory import views as inventory
 from apps.org import views as org
@@ -23,6 +24,7 @@ router.register('sales', sales.SaleViewSet)
 router.register('expenses', finance.ExpenseViewSet)
 router.register('closings', finance.DailyClosingViewSet)
 router.register('remittances', finance.RemittanceViewSet)
+router.register('edit-logs', EditLogViewSet)
 
 urlpatterns = [
     path('auth/csrf', accounts.CsrfView.as_view()),

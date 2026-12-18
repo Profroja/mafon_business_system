@@ -26,9 +26,9 @@ class Expense(BaseModel):
         REJECTED = 'rejected'
 
     class PaidFrom(models.TextChoices):
-        # No longer used: every approved expense comes off that day's cash. Kept so old rows still load.
-        TAKINGS = 'takings'
-        OFFICE = 'office'
+        TAKINGS = 'takings'  # out of the day's cash sales: lowers that day's cash on hand
+        SAFE = 'safe'  # out of the cash kept in the branch safe: lowers the safe, not the day's cash
+        OFFICE = 'office'  # older records only (counted like takings)
 
     code = models.CharField(max_length=20, unique=True)
     date = models.DateTimeField()

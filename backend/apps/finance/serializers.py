@@ -11,7 +11,7 @@ from apps.common.viewsets import check_branch
 from apps.org.models import Branch
 
 from .models import DailyClosing, Expense, Remittance
-from .services import assert_day_open, assert_no_pending_expenses, day_money, safe_balance
+from .services import assert_day_open, assert_no_pending_expenses, assert_safe_covers, day_money, safe_balance
 
 
 class ExpenseSerializer(serializers.ModelSerializer):
@@ -23,9 +23,14 @@ class ExpenseSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Expense
-        fields = ['id', 'code', 'date', 'purpose', 'category', 'amount', 'branch_id', 'payee', 'note', 'status', 'recorded_by', 'has_receipt', 'receipt_url', 'receipt_file']
+        fields = ['id', 'code', 'date', 'purpose', 'category', 'amount', 'branch_id', 'payee', 'note', 'paid_from', 'status', 'recorded_by', 'has_receipt', 'receipt_url', 'receipt_file']
         read_only_fields = ['id', 'code', 'status', 'category']
-        extra_kwargs = {'purpose': {'required': True, 'allow_blank': False}, 'payee': {'required': False, 'allow_blank': True}}
+        extra_kwargs = {'purpose': {'required': True, 'allow_blank': False}, 'payee': {'required': False, 'allow_blank': True}, 'paid_from': {'required': True}}
+
+    def validate_paid_from(self, value):
+        if value not in (Expense.PaidFrom.TAKINGS, Expense.PaidFrom.SAFE):
+            raise serializers.ValidationError('Choose where the money comes from: the day\'s cash or the safe.')
+        return value
 
     def get_has_receipt(self, obj):
         return bool(obj.receipt)
@@ -53,11 +58,39 @@ class ExpenseSerializer(serializers.ModelSerializer):
         user = self.context['request'].user
         check_branch(user, validated_data['branch'])
         assert_day_open(validated_data['branch'], local_day(validated_data['date']))
+        if validated_data['paid_from'] == Expense.PaidFrom.SAFE:
+            assert_safe_covers(validated_data['branch'], validated_data['amount'])
         if can_approve(user):
             # A manager's own expense needs no second approval
             validated_data.update(status=Expense.Status.APPROVED, decided_by=user, decided_at=timezone.now())
         with transaction.atomic():
             return Expense.objects.create(code=f'EXP-{Sequence.next("expense"):04d}', recorded_by=user, **validated_data)
+
+
+def expense_snapshot(e: Expense) -> dict:
+    return {'date': e.date.isoformat(), 'purpose': e.purpose, 'amount': e.amount, 'payee': e.payee, 'note': e.note, 'paid_from': e.paid_from, 'status': e.status, 'has_receipt': bool(e.receipt)}
+
+
+class ExpenseEditSerializer(serializers.Serializer):
+    date = serializers.DateTimeField()
+    purpose = serializers.CharField(max_length=160)
+    amount = serializers.IntegerField(min_value=1)
+    payee = serializers.CharField(max_length=120, required=False, allow_blank=True, default='')
+    note = serializers.CharField(required=False, allow_blank=True, default='')
+    paid_from = serializers.ChoiceField(choices=[Expense.PaidFrom.TAKINGS, Expense.PaidFrom.SAFE], required=False)
+    receipt_file = Base64FileField(source='receipt', required=False, allow_null=True)
+    reason = serializers.CharField(max_length=500, required=False, allow_blank=True, default='')
+
+    def validate_purpose(self, value):
+        value = ' '.join(value.split())
+        if len(value) < 2:
+            raise serializers.ValidationError('Type what the money was for.')
+        return value
+
+    def validate_date(self, value):
+        if value > timezone.now():
+            raise serializers.ValidationError('The date cannot be in the future.')
+        return value
 
 
 class DailyClosingSerializer(serializers.ModelSerializer):

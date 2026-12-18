@@ -140,7 +140,7 @@ export default function BranchDashboard() {
       />
 
       <Card className="min-w-0">
-        <CardHeader className="flex-wrap" title={t('dashboard.dailySales')} subtitle={t('dashboard.branchDailySub')} action={<WeekNav offset={week} onChange={setWeek} days={days} />} />
+        <CardHeader tone="blue" className="flex-wrap" title={t('dashboard.dailySales')} subtitle={t('dashboard.branchDailySub')} action={<WeekNav offset={week} onChange={setWeek} days={days} />} />
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
@@ -241,11 +241,11 @@ function DayDetails({ m }: { m: DayMoney }) {
   return (
     <div className="grid gap-4 lg:grid-cols-[3fr_2fr]">
       <div className="overflow-hidden rounded-xl border border-line bg-white">
-        <p className="border-b border-line px-4 py-2.5 text-[12px] font-semibold tracking-wide text-slate-500 uppercase">{t('dashboard.productsSold')}</p>
+        <p className="border-b border-line px-4 py-2.5 text-[12px] font-semibold text-slate-700">{t('dashboard.productsSold')}</p>
         {products.length ? (
           <table className="w-full text-[13px]">
             <thead>
-              <tr className="border-b border-line text-left text-[11px] font-semibold tracking-wide text-slate-500 uppercase">
+              <tr className="border-b border-line text-left text-[12px] font-semibold text-slate-700">
                 <th className="w-10 py-2 pl-4">{t('table.serial')}</th>
                 <th className="px-2 py-2">{t('stockIn.product')}</th>
                 <th className="px-2 py-2 text-right">{t('common.qty')}</th>
@@ -276,7 +276,7 @@ function DayDetails({ m }: { m: DayMoney }) {
         )}
       </div>
       <div className="overflow-hidden rounded-xl border border-line bg-white">
-        <p className="border-b border-line px-4 py-2.5 text-[12px] font-semibold tracking-wide text-slate-500 uppercase">{t('nav.expenses')}</p>
+        <p className="border-b border-line px-4 py-2.5 text-[12px] font-semibold text-slate-700">{t('nav.expenses')}</p>
         {m.expenses.length ? (
           <ul className="divide-y divide-slate-100 text-[13px]">
             {m.expenses.map((e) => (

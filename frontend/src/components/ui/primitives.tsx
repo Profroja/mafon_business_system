@@ -1,6 +1,7 @@
-import { forwardRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react'
+import { forwardRef, useLayoutEffect, useRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react'
 import { ChevronDown, Loader2, type LucideIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { panelBar, type PanelTone } from './Panel'
 
 // ── Button ────────────────────────────────────────────────────────
 
@@ -29,10 +30,7 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   loading?: boolean
 }
 
-export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
-  { variant = 'primary', size = 'md', icon: Icon, loading, className, children, disabled, ...rest },
-  ref,
-) {
+export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button({ variant = 'primary', size = 'md', icon: Icon, loading, className, children, disabled, ...rest }, ref) {
   return (
     <button
       ref={ref}
@@ -57,12 +55,30 @@ export function Card({ className, children }: { className?: string; children: Re
   return <div className={cn('card', className)}>{children}</div>
 }
 
-export function CardHeader({ title, subtitle, action, className }: { title: ReactNode; subtitle?: ReactNode; action?: ReactNode; className?: string }) {
+/** Coloured title bar at the top of a card, as on the dashboards (navy unless a tone is given). */
+export function CardHeader({
+  title,
+  subtitle,
+  action,
+  className,
+  tone = 'navy',
+  icon: Icon,
+}: {
+  title: ReactNode
+  subtitle?: ReactNode
+  action?: ReactNode
+  className?: string
+  tone?: PanelTone
+  icon?: LucideIcon
+}) {
   return (
-    <div className={cn('flex items-start justify-between gap-3 px-5 pt-5 pb-3', className)}>
-      <div className="min-w-0">
-        <h3 className="text-[15px] font-semibold text-slate-900">{title}</h3>
-        {subtitle && <p className="mt-0.5 text-[13px] text-slate-500">{subtitle}</p>}
+    <div className={cn('-m-px mb-0 flex items-center justify-between gap-x-3 gap-y-2 rounded-t-[var(--radius-card)] px-4 py-3 text-white sm:px-5', panelBar[tone], className)}>
+      <div className="flex min-w-0 items-center gap-2.5">
+        {Icon && <Icon className="size-5 shrink-0" strokeWidth={2.2} />}
+        <div className="min-w-0">
+          <h3 className="text-[15px] leading-tight font-bold">{title}</h3>
+          {subtitle && <p className="mt-0.5 text-xs text-white/75">{subtitle}</p>}
+        </div>
       </div>
       {action}
     </div>
@@ -129,6 +145,70 @@ export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputE
     </div>
   )
 })
+
+/** Groups a plain number string with thousands commas: "1250000.5" → "1,250,000.5" */
+export function groupDigits(raw: string) {
+  if (!raw) return ''
+  const [int, dec] = raw.split('.')
+  const grouped = int.replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+  return dec !== undefined ? `${grouped}.${dec}` : grouped
+}
+
+/**
+ * Number box that shows thousands commas while typing (1,250,000) but hands back the plain number string ("1250000").
+ * `decimals` allows one decimal point (quantities in kilos, metres…); amounts in TZS are whole shillings.
+ */
+export function AmountInput({
+  value,
+  onValueChange,
+  decimals = false,
+  ...rest
+}: Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'type'> & {
+  value: string | number
+  onValueChange: (raw: string) => void
+  decimals?: boolean
+  icon?: LucideIcon
+  invalid?: boolean
+  suffix?: ReactNode
+}) {
+  const ref = useRef<HTMLInputElement>(null)
+  const caret = useRef<number | null>(null) // digits before the cursor, to put it back after commas move
+  const raw = String(value ?? '')
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el || caret.current === null || document.activeElement !== el) return
+    let seen = 0
+    let pos = 0
+    while (pos < el.value.length && seen < caret.current) {
+      if (/[\d.]/.test(el.value[pos])) seen++
+      pos++
+    }
+    el.setSelectionRange(pos, pos)
+    caret.current = null
+  })
+  return (
+    <Input
+      ref={ref}
+      type="text"
+      inputMode={decimals ? 'decimal' : 'numeric'}
+      autoComplete="off"
+      value={groupDigits(raw)}
+      onChange={(e) => {
+        const typed = e.target.value
+        const before = typed.slice(0, e.target.selectionStart ?? typed.length)
+        let clean = typed.replace(decimals ? /[^\d.]/g : /\D/g, '')
+        if (decimals) {
+          const i = clean.indexOf('.')
+          if (i >= 0) clean = clean.slice(0, i + 1) + clean.slice(i + 1).replace(/\./g, '')
+        }
+        clean = clean.replace(/^0+(?=\d)/, '')
+        caret.current = before.replace(decimals ? /[^\d.]/g : /\D/g, '').length
+        onValueChange(clean)
+      }}
+      {...rest}
+    />
+  )
+}
 
 export function Select({ className, invalid, children, ...rest }: SelectHTMLAttributes<HTMLSelectElement> & { invalid?: boolean }) {
   return (
@@ -205,12 +285,31 @@ export function EmptyState({ icon: Icon, title, text, action }: { icon: LucideIc
   )
 }
 
-const avatarColors = ['bg-navy-100 text-navy-800', 'bg-emerald-100 text-emerald-800', 'bg-amber-100 text-amber-800', 'bg-sky-100 text-sky-800', 'bg-violet-100 text-violet-800', 'bg-rose-100 text-rose-800']
+const avatarColors = [
+  'bg-navy-100 text-navy-800',
+  'bg-emerald-100 text-emerald-800',
+  'bg-amber-100 text-amber-800',
+  'bg-sky-100 text-sky-800',
+  'bg-violet-100 text-violet-800',
+  'bg-rose-100 text-rose-800',
+]
 export function Avatar({ name, size = 'md' }: { name: string; size?: 'sm' | 'md' | 'lg' }) {
   const hash = [...name].reduce((a, c) => a + c.charCodeAt(0), 0)
-  const init = name.split(' ').filter(Boolean).slice(0, 2).map((p) => p[0]).join('').toUpperCase()
+  const init = name
+    .split(' ')
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0])
+    .join('')
+    .toUpperCase()
   return (
-    <span className={cn('grid shrink-0 place-items-center rounded-full font-semibold', avatarColors[hash % avatarColors.length], size === 'sm' ? 'size-7 text-[11px]' : size === 'lg' ? 'size-12 text-base' : 'size-9 text-xs')}>
+    <span
+      className={cn(
+        'grid shrink-0 place-items-center rounded-full font-semibold',
+        avatarColors[hash % avatarColors.length],
+        size === 'sm' ? 'size-7 text-[11px]' : size === 'lg' ? 'size-12 text-base' : 'size-9 text-xs',
+      )}
+    >
       {init}
     </span>
   )

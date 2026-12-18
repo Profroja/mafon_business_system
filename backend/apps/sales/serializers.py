@@ -4,13 +4,14 @@ from django.db import transaction
 from django.utils import timezone
 from rest_framework import serializers
 
-from apps.common.access import can_approve, company_wide
+from apps.common.access import can_approve, can_edit_records, company_wide
+from apps.common.editlog import clean_reason, write_log
 from apps.common.errors import BusinessError
 from apps.common.fields import Base64FileField
 from apps.common.models import Sequence
 from apps.common.time import local_day
 from apps.common.viewsets import check_branch
-from apps.finance.services import assert_day_open
+from apps.finance.services import assert_day_open, refresh_closing
 from apps.inventory.models import Product, StockMovement
 from apps.inventory.services import apply_stock
 from apps.org.models import Branch
@@ -97,12 +98,12 @@ class SaleSerializer(serializers.ModelSerializer):
 
 
 def change_sale_status(sale: Sale, new_status: str, user) -> Sale:
-    """draft → completed (seller or approver), draft → cancelled, completed → cancelled (approver; stock returns)."""
+    """draft → completed (seller or approver), draft → cancelled."""
     own = sale.seller_id == user.pk
+    # Deleting a completed sale goes through delete_sale(), which asks for the reason
     allowed = {
         ('draft', 'completed'): own or can_approve(user),
         ('draft', 'cancelled'): own or can_approve(user),
-        ('completed', 'cancelled'): can_approve(user),
     }
     if not allowed.get((sale.status, new_status)):
         raise BusinessError('You cannot make this change to the sale.', code='sale_action_denied', status_code=403)
@@ -122,4 +123,102 @@ def change_sale_status(sale: Sale, new_status: str, user) -> Sale:
             sale.cancelled_by, sale.cancelled_at = user, timezone.now()
         sale.status = new_status
         sale.save()
+    return sale
+
+
+def sale_snapshot(sale: Sale) -> dict:
+    return {
+        'items': [{'product_id': str(i.product_id), 'qty': float(i.qty), 'price': i.price} for i in sale.items.all()],
+        'discount': sale.discount,
+        'subtotal': sale.subtotal,
+        'total': sale.total,
+        'payment_method': sale.payment_method,
+        'reference': sale.reference,
+        'customer_id': str(sale.customer_id) if sale.customer_id else None,
+        'status': sale.status,
+    }
+
+
+def _assert_editor(user):
+    if not can_edit_records(user):
+        raise BusinessError('Only the General Manager or a Supervisor can change a recorded sale.', code='sale_action_denied', status_code=403)
+
+
+class SaleEditSerializer(serializers.Serializer):
+    items = SaleLineSerializer(many=True)
+    discount = serializers.IntegerField(min_value=0, required=False, default=0)
+    payment_method = serializers.ChoiceField(choices=Sale.Payment.choices)
+    reference = serializers.CharField(max_length=60, required=False, allow_blank=True, default='')
+    customer_id = serializers.PrimaryKeyRelatedField(source='customer', queryset=Customer.objects.all(), allow_null=True, required=False)
+    reason = serializers.CharField(max_length=500, required=False, allow_blank=True, default='')
+
+
+def edit_sale(sale: Sale, data: dict, user) -> Sale:
+    """Change a completed sale (e.g. the customer returned some goods): stock follows the difference.
+    Allowed on any day, even after the day was closed; that day's closing figures are updated."""
+    _assert_editor(user)
+    reason = clean_reason(data.get('reason'))
+    if not data.get('items'):
+        raise BusinessError('Keep at least one product, or delete the sale instead.', code='sale_empty')
+    with transaction.atomic():
+        sale = Sale.objects.select_for_update().get(pk=sale.pk)
+        if sale.status != Sale.Status.COMPLETED:
+            raise BusinessError('Only a completed sale can be edited.', code='stale')
+        before = sale_snapshot(sale)
+        old = {}
+        costs = {}
+        for i in sale.items.select_related('product'):
+            old[i.product_id] = old.get(i.product_id, 0) + i.qty
+            costs[i.product_id] = i.cost
+        new = {}
+        products = {}
+        for it in data['items']:
+            new[it['product'].pk] = new.get(it['product'].pk, 0) + it['qty']
+            products[it['product'].pk] = it['product']
+        # Give back first, then take, so a swap between products never fails for lack of stock
+        for pid in set(old) | set(new):
+            diff = new.get(pid, 0) - old.get(pid, 0)
+            product = products.get(pid) or Product.objects.get(pk=pid)
+            if diff < 0:
+                apply_stock(product=product, branch=sale.branch, change=-diff, reason=StockMovement.Reason.SALE_CANCEL, ref=sale.receipt_no, user=user)
+        for pid in set(old) | set(new):
+            diff = new.get(pid, 0) - old.get(pid, 0)
+            if diff > 0:
+                apply_stock(product=products[pid], branch=sale.branch, change=-diff, reason=StockMovement.Reason.SALE, ref=sale.receipt_no, user=user)
+        subtotal = int(sum(round(it['qty'] * it['price']) for it in data['items']))
+        discount = data.get('discount', 0)
+        if discount > subtotal:
+            raise BusinessError('The discount is larger than the total.', code='discount_too_large')
+        sale.items.all().delete()
+        for it in data['items']:
+            p = it['product']
+            SaleItem.objects.create(sale=sale, product=p, qty=it['qty'], price=it['price'], cost=costs.get(p.pk, p.buy_price))
+        sale.subtotal, sale.discount, sale.total = subtotal, discount, subtotal - discount
+        sale.payment_method = data['payment_method']
+        sale.reference = '' if sale.payment_method == 'cash' else data.get('reference', '')
+        if 'customer' in data:
+            sale.customer = data['customer']
+        sale.save()
+        write_log(kind='sale', record=sale, code=sale.receipt_no, branch=sale.branch, action='edit', reason=reason, user=user, before=before, after=sale_snapshot(sale))
+        refresh_closing(sale.branch, local_day(sale.date))
+    return sale
+
+
+def delete_sale(sale: Sale, reason, user) -> Sale:
+    """Delete a sale (all goods returned, a mistake...): stock comes back and the sale stays listed as deleted, with the reason."""
+    _assert_editor(user)
+    reason = clean_reason(reason)
+    with transaction.atomic():
+        sale = Sale.objects.select_for_update().get(pk=sale.pk)
+        if sale.status == Sale.Status.CANCELLED:
+            raise BusinessError('This sale was already deleted.', code='stale')
+        before = sale_snapshot(sale)
+        if sale.status == Sale.Status.COMPLETED:
+            for it in sale.items.select_related('product'):
+                apply_stock(product=it.product, branch=sale.branch, change=it.qty, reason=StockMovement.Reason.SALE_CANCEL, ref=sale.receipt_no, user=user)
+        sale.status = Sale.Status.CANCELLED
+        sale.cancelled_by, sale.cancelled_at = user, timezone.now()
+        sale.save()
+        write_log(kind='sale', record=sale, code=sale.receipt_no, branch=sale.branch, action='delete', reason=reason, user=user, before=before)
+        refresh_closing(sale.branch, local_day(sale.date))
     return sale

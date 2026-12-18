@@ -7,7 +7,7 @@ from apps.common.access import can_write
 from apps.common.viewsets import CreateListRetrieve, ScopedViewSet
 
 from .models import Customer, Sale
-from .serializers import CustomerSerializer, SaleSerializer, change_sale_status
+from .serializers import CustomerSerializer, SaleEditSerializer, SaleSerializer, change_sale_status, delete_sale, edit_sale
 
 
 class CustomerViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.CreateModelMixin, mixins.UpdateModelMixin, ScopedViewSet):
@@ -45,8 +45,23 @@ class SaleViewSet(CreateListRetrieve, ScopedViewSet):
         sale = change_sale_status(self.get_object(), s.validated_data['status'], request.user)
         return Response(SaleSerializer(self.get_queryset().get(pk=sale.pk), context=self.get_serializer_context()).data)
 
+    def _out(self, sale):
+        return Response(SaleSerializer(self.get_queryset().get(pk=sale.pk), context=self.get_serializer_context()).data)
+
+    @action(detail=True, methods=['post'])
+    def edit(self, request, pk=None):
+        """General Manager / Supervisor: change a recorded sale (with a reason)."""
+        s = SaleEditSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        return self._out(edit_sale(self.get_object(), s.validated_data, request.user))
+
+    @action(detail=True, methods=['post'], url_path='delete')
+    def remove(self, request, pk=None):
+        """General Manager / Supervisor: delete a sale (with a reason); the stock comes back."""
+        return self._out(delete_sale(self.get_object(), request.data.get('reason'), request.user))
+
     def get_permissions(self):
-        if self.action == 'status':
+        if self.action in ('status', 'edit', 'remove'):
             from rest_framework.permissions import IsAuthenticated
 
             return [IsAuthenticated()]
