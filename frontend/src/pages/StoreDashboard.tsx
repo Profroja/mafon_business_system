@@ -145,8 +145,8 @@ export default function StoreDashboard() {
           value={tzs(kpi.sellValue)}
           foot={t('inventory.expectedProfit', { amount: tzs(kpi.sellValue - kpi.value) })}
         />
-        <StatTile tone="orange" icon={TriangleAlert} label={t('inventory.lowItems')} value={num(kpi.low)} onClick={() => setStatus('low')} />
-        <StatTile tone="rose" icon={PackageX} label={t('inventory.outOfStock')} value={num(kpi.out)} onClick={() => setStatus('out')} />
+        <StatTile tone="orange" icon={TriangleAlert} label={t('inventory.lowItems')} value={num(kpi.low)} />
+        <StatTile tone="rose" icon={PackageX} label={t('inventory.outOfStock')} value={num(kpi.out)} />
       </div>
 
       <Panel tone="teal" icon={Boxes} title={t('dashboard.storeStock')} subtitle={branch?.name}>

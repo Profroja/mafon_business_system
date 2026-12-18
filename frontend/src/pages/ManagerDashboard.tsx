@@ -11,7 +11,7 @@ import { dayMoney, daysBetween, rangeMoney, sumMoney, weekDays, type DayMoney } 
 import { cn, fmtDate, isoDay, num } from '@/lib/utils'
 import { useReceiptViewer } from '@/components/ReceiptViewer'
 import { ExportMenu } from '@/components/ExportMenu'
-import { dailyMoneyDoc, moneySummary, weekMoneyTable } from '@/lib/moneyReports'
+import { moneySummary, weekMoneyTable } from '@/lib/moneyReports'
 import type { ReportDoc } from '@/lib/report'
 import type { DailyClosing as Closing } from '@/data/types'
 
@@ -279,7 +279,6 @@ export function MoneyFlowCard({ className, from, to }: { className?: string; fro
   const total = sumMoney(rows.map((r) => r.m))
   const keptTot = rows.reduce((a, r) => a + r.kept, 0)
   const depositedTot = rows.reduce((a, r) => a + r.deposited, 0)
-  const where = scope ? (branches[0]?.name ?? '') : t('common.allBranches')
 
   return (
     <Panel
@@ -290,25 +289,7 @@ export function MoneyFlowCard({ className, from, to }: { className?: string; fro
       subtitle={
         ranged ? `${fmtDate(`${day}T12:00:00`, { day: 'numeric', month: 'short' })} – ${fmtDate(`${last}T12:00:00`, { day: 'numeric', month: 'short', year: 'numeric' })}` : t('dashboard.moneyFlowSub')
       }
-      action={
-        <div className="flex flex-wrap items-center gap-2 text-white">
-          {!ranged && <DayNav day={picked} onChange={setPicked} max={today} />}
-          <ExportMenu
-            size="sm"
-            build={() =>
-              dailyMoneyDoc(
-                t,
-                L,
-                day,
-                where,
-                rows.map((r) => ({ name: r.name, m: r.m, safe: { kept: r.kept, deposited: r.deposited } })),
-                last,
-                many ? undefined : t('common.date'),
-              )
-            }
-          />
-        </div>
-      }
+      action={<div className="flex flex-wrap items-center gap-2 text-white">{!ranged && <DayNav day={picked} onChange={setPicked} max={today} />}</div>}
     >
       <div className="overflow-x-auto">
         <table className={pt.table}>

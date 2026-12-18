@@ -185,7 +185,7 @@ export default function DailyClosing({ embedded = false, range }: { embedded?: b
                 </label>
               </>
             )}
-            <ExportMenu size="sm" build={buildDoc} />
+            {!embedded && <ExportMenu size="sm" build={buildDoc} />}
           </div>
         }
       >

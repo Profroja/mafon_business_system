@@ -237,7 +237,6 @@ export default function ManagerHome() {
           value={tzs(d.rev)}
           delta={salesGrowth}
           foot={range.key === 'today' ? t('dashboard.vsYesterday') : t('dashboard.vsPrevPeriod')}
-          onClick={() => nav('/sales')}
         />
         <StatTile
           tone="orange"
@@ -247,7 +246,6 @@ export default function ManagerHome() {
           delta={growth(d.exp, d.prevExpTotal)}
           goodWhenUp={false}
           foot={range.key === 'today' ? t('dashboard.vsYesterday') : t('dashboard.vsPrevPeriod')}
-          onClick={() => nav('/expenses')}
         />
         <StatTile
           tone="teal"
@@ -256,30 +254,10 @@ export default function ManagerHome() {
           value={tzs(d.rev - d.exp)}
           delta={growth(d.rev - d.exp, d.before - d.prevExpTotal)}
           foot={t('dashboard.tileRemainingFoot')}
-          onClick={() => nav('/cash-flow')}
         />
+        {seeCosts && <StatTile tone="green" icon={TrendingUp} label={t('dashboard.tileProfit')} value={tzs(d.profit)} delta={growth(d.profit, d.prevProfit)} foot={t('dashboard.tileProfitFoot')} />}
         {seeCosts && (
-          <StatTile
-            tone="green"
-            icon={TrendingUp}
-            label={t('dashboard.tileProfit')}
-            value={tzs(d.profit)}
-            delta={growth(d.profit, d.prevProfit)}
-            foot={t('dashboard.tileProfitFoot')}
-            onClick={() => nav('/reports')}
-          />
-        )}
-        {seeCosts && (
-          <StatTile
-            tone="violet"
-            icon={Boxes}
-            label={t('dashboard.tileCogs')}
-            value={tzs(d.cost)}
-            delta={growth(d.cost, d.prevCost)}
-            goodWhenUp={false}
-            foot={t('dashboard.tileCogsFoot')}
-            onClick={() => nav('/reports')}
-          />
+          <StatTile tone="violet" icon={Boxes} label={t('dashboard.tileCogs')} value={tzs(d.cost)} delta={growth(d.cost, d.prevCost)} goodWhenUp={false} foot={t('dashboard.tileCogsFoot')} />
         )}
       </div>
 
