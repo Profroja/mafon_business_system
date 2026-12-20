@@ -13,6 +13,7 @@ export type NavKey =
   | 'stockIn'
   | 'transfers'
   | 'expenses'
+  | 'moneyTx'
   | 'ledger'
   | 'customers'
   | 'branches'
@@ -289,13 +290,28 @@ export interface LedgerEntry {
   date: string
   branchId: string
   account: LedgerAccount
-  kind: 'sale' | 'sale_void' | 'expense' | 'expense_void' | 'closing_till' | 'closing_bank' | 'closing_safe' | 'safe_out'
+  kind: string
   ref: string
   amountIn: number
   amountOut: number
   balance: number
   recordId: string
-  details: { method?: string; reference?: string; purpose?: string; payee?: string; paidFrom?: string; reason?: string; depositReference?: string; recipient?: string; day?: string }
+  details: {
+    method?: string
+    reference?: string
+    purpose?: string
+    payee?: string
+    paidFrom?: string
+    reason?: string
+    depositReference?: string
+    recipient?: string
+    day?: string
+    kind?: MoneyKind
+    category?: string
+    note?: string
+    from?: string
+    to?: string
+  }
 }
 export interface LedgerData {
   from: string | null
@@ -305,4 +321,28 @@ export interface LedgerData {
   closing: number
   accounts: { account: LedgerAccount; opening: number; in: number; out: number; closing: number }[]
   entries: LedgerEntry[]
+}
+
+/** Company money recorded by the accountant or the General Manager (payroll, purchases, transfers…) */
+export type MoneyKind = 'payment' | 'income' | 'transfer' | 'adjustment'
+export type MoneyAccount = 'safe' | 'bank' | 'mobile'
+export interface MoneyTransaction {
+  id: string
+  code: string
+  date: string
+  kind: MoneyKind
+  category: string
+  amount: number
+  branchId: string
+  fromAccount: MoneyAccount | ''
+  toAccount: MoneyAccount | ''
+  payee: string
+  reference: string
+  note: string
+  status: 'pending' | 'approved' | 'rejected'
+  recordedBy: string
+  decidedBy: string | null
+  decidedAt: string | null
+  receiptUrl: string | null
+  createdAt: string
 }

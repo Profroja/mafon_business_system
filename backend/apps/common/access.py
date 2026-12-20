@@ -9,12 +9,12 @@ Who may see and change what. Mirrors frontend/src/store/session.ts so the UI and
 
 ALL_PAGES = [
     'dashboard', 'pos', 'sales', 'dailySales', 'closing', 'cashflow', 'inventory', 'stockIn', 'transfers',
-    'expenses', 'ledger', 'customers', 'branches', 'reports', 'users', 'settings',
+    'expenses', 'moneyTx', 'ledger', 'customers', 'branches', 'reports', 'users', 'settings',
 ]
-FINANCE_PAGES = {'closing', 'cashflow', 'expenses'}
+FINANCE_PAGES = {'closing', 'cashflow', 'expenses', 'moneyTx'}
 ADMIN_ONLY_PAGES = {'users', 'settings'}
 
-_FINANCE_VIEW = ['dashboard', 'sales', 'dailySales', 'closing', 'cashflow', 'inventory', 'stockIn', 'transfers', 'expenses', 'ledger', 'customers', 'branches', 'reports']
+_FINANCE_VIEW = ['dashboard', 'sales', 'dailySales', 'closing', 'cashflow', 'inventory', 'stockIn', 'transfers', 'expenses', 'moneyTx', 'ledger', 'customers', 'branches', 'reports']
 
 # The General Manager oversees: every page except the POS
 ADMIN_PAGES = [p for p in ALL_PAGES if p != 'pos']
@@ -23,7 +23,7 @@ ROLE_PAGES = {
     'admin': ADMIN_PAGES,
     'accountant': _FINANCE_VIEW,
     'auditor': _FINANCE_VIEW,
-    'branch_manager': ['dashboard', 'pos', 'sales', 'dailySales', 'closing', 'cashflow', 'inventory', 'stockIn', 'transfers', 'expenses', 'ledger', 'customers', 'reports'],
+    'branch_manager': ['dashboard', 'pos', 'sales', 'dailySales', 'closing', 'cashflow', 'inventory', 'stockIn', 'transfers', 'expenses', 'moneyTx', 'ledger', 'customers', 'reports'],
     'sales': ['dashboard', 'pos', 'sales', 'closing', 'inventory', 'expenses', 'customers'],
     'storekeeper': ['dashboard', 'inventory', 'stockIn', 'transfers'],
 }

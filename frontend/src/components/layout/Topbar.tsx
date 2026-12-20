@@ -21,6 +21,7 @@ import {
   TriangleAlert,
   Users,
   Wallet,
+  Landmark,
 } from 'lucide-react'
 import { useData } from '@/store/data'
 import { companyWide, useCurrentUser, useSession } from '@/store/session'
@@ -183,7 +184,7 @@ export function Topbar({ onMenu, onLogout }: { onMenu: () => void; onLogout: () 
   )
 }
 
-const notifIcon = { out: PackageX, low: TriangleAlert, transfer: ArrowLeftRight, expense: Wallet, closing: BookCheck, unclosed: BookX }
+const notifIcon = { out: PackageX, low: TriangleAlert, transfer: ArrowLeftRight, expense: Wallet, closing: BookCheck, unclosed: BookX, money: Landmark }
 const notifTint = {
   out: 'bg-red-50 text-red-600',
   low: 'bg-amber-50 text-amber-600',
@@ -191,6 +192,7 @@ const notifTint = {
   expense: 'bg-violet-50 text-violet-600',
   closing: 'bg-emerald-50 text-emerald-600',
   unclosed: 'bg-red-50 text-red-600',
+  money: 'bg-indigo-50 text-indigo-600',
 }
 
 function NotificationBell({ open, onToggle, onClose }: { open: boolean; onToggle: () => void; onClose: () => void }) {

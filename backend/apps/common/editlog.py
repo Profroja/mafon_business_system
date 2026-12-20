@@ -30,5 +30,5 @@ class EditLogSerializer(serializers.ModelSerializer):
 class EditLogViewSet(mixins.ListModelMixin, ScopedViewSet):
     queryset = EditLog.objects.all()
     serializer_class = EditLogSerializer
-    read_pages = ['sales', 'expenses', 'dashboard', 'reports']
+    read_pages = ['sales', 'expenses', 'dashboard', 'reports', 'moneyTx', 'ledger']
     branch_fields = ['branch']

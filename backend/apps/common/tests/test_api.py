@@ -667,3 +667,65 @@ class LedgerTests(Base):
         tomorrow = (timezone.localdate() + timezone.timedelta(days=1)).isoformat()
         d = m.get(f'/api/ledger?from={tomorrow}').json()
         self.assertEqual((d['opening'], d['entries']), (108000, []))
+
+
+class MoneyTransactionTests(Base):
+    """Company money: payroll, purchases, money in, transfers and corrections, with the General Manager's approval."""
+
+    def tx(self, user, **kw):
+        body = {'date': timezone.now().isoformat(), 'branchId': str(self.main.pk), 'note': 'Kumbukumbu ya muamala', **kw}
+        return self.client_for(user).post('/api/money-transactions', body, format='json')
+
+    def bal(self, user=None):
+        d = self.client_for(user or self.admin).get('/api/ledger').json()
+        return {a['account']: a['closing'] for a in d['accounts']}
+
+    def test_money_flow_with_approval(self):
+        from apps.finance.models import DailyClosing
+        # who may record: accountant and General Manager only
+        for u in (self.mgr1, self.aud, self.sales1):
+            r = self.tx(u, kind='income', category='capital', amount=1000, toAccount='bank')
+            self.assertEqual(r.status_code, 403, u.username)
+        # money in: counts at once
+        r = self.tx(self.acc, kind='income', category='capital', amount=2_000_000, toAccount='bank', payee='Mmiliki')
+        self.assertEqual((r.status_code, r.json()['status'], r.json()['code']), (201, 'approved', 'TRX-0001'))
+        self.assertEqual(self.bal()['bank'], 2_000_000)
+        # the accountant's payroll waits for the General Manager
+        pay = self.tx(self.acc, kind='payment', category='payroll', amount=1_500_000, fromAccount='bank', payee='Wafanyakazi wote').json()
+        self.assertEqual(pay['status'], 'pending')
+        self.assertEqual(self.bal()['bank'], 2_000_000)
+        # only the General Manager approves
+        self.assertEqual(self.client_for(self.acc).post(f"/api/money-transactions/{pay['id']}/status", {'status': 'approved'}, format='json').status_code, 403)
+        r = self.client_for(self.admin).post(f"/api/money-transactions/{pay['id']}/status", {'status': 'approved'}, format='json')
+        self.assertEqual(r.json()['status'], 'approved')
+        self.assertEqual(self.bal()['bank'], 500_000)
+        # cannot pay more than the account holds
+        r = self.tx(self.admin, kind='payment', category='purchase', amount=600_000, fromAccount='bank')
+        self.assertEqual(r.json()['code'], 'account_short')
+        # transfer: bank to a branch safe, total unchanged
+        before = self.bal()
+        r = self.tx(self.acc, kind='transfer', amount=200_000, fromAccount='bank', toAccount='safe', branchId=str(self.b1.pk))
+        self.assertEqual(r.json()['status'], 'approved')
+        after = self.bal()
+        self.assertEqual((after['bank'], after['safe'], sum(after.values())), (300_000, 200_000, sum(before.values())))
+        # the safe money can be spent on an expense now; the supervisor sees their branch's safe
+        self.assertEqual(self.bal(self.mgr1)['safe'], 200_000)
+        # wrong shapes are refused
+        self.assertEqual(self.tx(self.acc, kind='transfer', amount=5, fromAccount='bank', toAccount='bank').status_code, 400)
+        self.assertEqual(self.tx(self.acc, kind='payment', category='payroll', amount=5).status_code, 400)
+        self.assertEqual(self.tx(self.acc, kind='income', category='capital', amount=5, toAccount='bank', note='').status_code, 400)
+        # a correction taking money out waits; one adding money counts
+        adj = self.tx(self.acc, kind='adjustment', amount=10_000, fromAccount='bank', note='Makato ya benki kwenye taarifa').json()
+        self.assertEqual(adj['status'], 'pending')
+        # the accountant may withdraw their own waiting entry; the General Manager deletes approved ones with a reason
+        self.assertEqual(self.client_for(self.acc).post(f"/api/money-transactions/{adj['id']}/delete", {'reason': 'Nimekosea kiasi'}, format='json').status_code, 204)
+        self.assertEqual(self.client_for(self.acc).post(f"/api/money-transactions/{pay['id']}/delete", {'reason': 'x y z'}, format='json').status_code, 403)
+        self.assertEqual(self.client_for(self.admin).post(f"/api/money-transactions/{pay['id']}/delete", {'reason': 'Mishahara imelipwa mara mbili'}, format='json').status_code, 204)
+        bank = self.client_for(self.aud).get('/api/ledger?account=bank').json()
+        self.assertEqual([e['kind'] for e in bank['entries']], ['money_income', 'money_payment', 'money_transfer', 'money_payment_void'])
+        self.assertEqual(bank['closing'], 1_800_000)
+        # profit & loss reads approved transactions; the auditor sees them, read-only
+        self.assertEqual(len(self.client_for(self.aud).get('/api/money-transactions').json()), 2)
+        self.assertEqual(self.tx(self.aud, kind='income', category='loan', amount=1, toAccount='bank').status_code, 403)
+        # the supervisor only sees entries for their branch
+        self.assertEqual([x['code'] for x in self.client_for(self.mgr1).get('/api/money-transactions').json()], ['TRX-0003'])

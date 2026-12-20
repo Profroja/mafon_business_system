@@ -1,5 +1,7 @@
 from datetime import date
 
+from django.utils import timezone
+
 from apps.common.errors import BusinessError
 
 from .models import DailyClosing, Expense
@@ -71,7 +73,32 @@ def safe_balance(branch, exclude_remittance=None, exclude_expense=None) -> int:
     spent = Expense.objects.filter(branch=branch, status=Expense.Status.APPROVED, paid_from=Expense.PaidFrom.SAFE)
     if exclude_expense is not None:
         spent = spent.exclude(pk=exclude_expense)
-    return kept - (out.aggregate(v=Sum('amount'))['v'] or 0) - (spent.aggregate(v=Sum('amount'))['v'] or 0)
+    from .models import MoneyTransaction
+
+    tx = MoneyTransaction.objects.filter(branch=branch, status=MoneyTransaction.Status.APPROVED)
+    tx_in = tx.filter(to_account='safe').aggregate(v=Sum('amount'))['v'] or 0
+    tx_out = tx.filter(from_account='safe').aggregate(v=Sum('amount'))['v'] or 0
+    return kept - (out.aggregate(v=Sum('amount'))['v'] or 0) - (spent.aggregate(v=Sum('amount'))['v'] or 0) + tx_in - tx_out
+
+
+def account_balance(account: str, branch=None) -> int:
+    """What an account holds right now: the branch safe, or the company bank / Lipa Namba (all branches)."""
+    if account == 'safe':
+        return safe_balance(branch)
+    from .ledger import build_entries
+
+    return sum(e.amount for e in build_entries(None, timezone.now()) if e.account == account)
+
+
+def assert_account_covers(account: str, amount: int, branch=None):
+    """Money cannot leave an account that does not hold it."""
+    have = account_balance(account, branch)
+    if amount > have:
+        raise BusinessError(
+            f'Not enough money in the account: {have:,} TZS available.',
+            code='account_short',
+            params={'account': account, 'available': have, 'branch': branch.name if branch and account == 'safe' else ''},
+        )
 
 
 def assert_safe_covers(branch, amount, exclude_expense=None):

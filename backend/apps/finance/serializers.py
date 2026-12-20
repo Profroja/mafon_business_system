@@ -203,3 +203,97 @@ class RemittanceSerializer(serializers.ModelSerializer):
                     params={'available': available, 'branch': branch.name},
                 )
             return Remittance.objects.create(recorded_by=user, **validated_data)
+
+
+# ── Company money transactions ─────────────────────────────────────────────
+
+from .models import MoneyTransaction  # noqa: E402
+from .services import assert_account_covers  # noqa: E402
+
+
+def can_record_money(user) -> bool:
+    """The accountant and the General Manager record company money; the General Manager approves payments."""
+    return user.role in ('admin', 'accountant')
+
+
+def money_needs_approval(t: MoneyTransaction) -> bool:
+    """Money leaving the company (payments, and corrections that take money out) waits for the General Manager."""
+    return t.kind == MoneyTransaction.Kind.PAYMENT or (t.kind == MoneyTransaction.Kind.ADJUSTMENT and bool(t.from_account))
+
+
+class MoneyTransactionSerializer(serializers.ModelSerializer):
+    branch_id = serializers.PrimaryKeyRelatedField(source='branch', queryset=Branch.objects.all())
+    recorded_by = serializers.UUIDField(source='recorded_by_id', read_only=True)
+    decided_by = serializers.UUIDField(source='decided_by_id', read_only=True)
+    receipt_url = serializers.SerializerMethodField()
+    receipt_file = Base64FileField(source='receipt', write_only=True, required=False, allow_null=True)
+
+    class Meta:
+        model = MoneyTransaction
+        fields = [
+            'id', 'code', 'date', 'kind', 'category', 'amount', 'branch_id', 'from_account', 'to_account', 'payee', 'reference', 'note',
+            'status', 'recorded_by', 'decided_by', 'decided_at', 'receipt_url', 'receipt_file', 'created_at',
+        ]
+        read_only_fields = ['id', 'code', 'status', 'decided_at', 'created_at']
+        extra_kwargs = {'from_account': {'required': False}, 'to_account': {'required': False}, 'category': {'required': False}}
+
+    def get_receipt_url(self, obj):
+        return obj.receipt.url if obj.receipt else None
+
+    def validate_amount(self, value):
+        if value <= 0:
+            raise serializers.ValidationError('The amount must be more than zero.')
+        return value
+
+    def validate_note(self, value):
+        value = ' '.join(str(value).split())
+        if len(value) < 3:
+            raise serializers.ValidationError('Write what this money was for.')
+        return value
+
+    def validate(self, attrs):
+        K = MoneyTransaction.Kind
+        kind, src, dst, cat = attrs['kind'], attrs.get('from_account', ''), attrs.get('to_account', ''), attrs.get('category', '')
+        if attrs['date'] > timezone.now():
+            raise serializers.ValidationError({'date': 'The date cannot be in the future.'})
+        if kind == K.PAYMENT:
+            if not src or dst:
+                raise serializers.ValidationError({'from_account': 'Choose the account the money is paid from.'})
+            if cat not in MoneyTransaction.PAYMENT_CATEGORIES:
+                raise serializers.ValidationError({'category': 'Choose what the payment is for.'})
+        elif kind == K.INCOME:
+            if not dst or src:
+                raise serializers.ValidationError({'to_account': 'Choose the account the money goes into.'})
+            if cat not in MoneyTransaction.INCOME_CATEGORIES:
+                raise serializers.ValidationError({'category': 'Choose where the money comes from.'})
+        elif kind == K.TRANSFER:
+            if not src or not dst or src == dst:
+                raise serializers.ValidationError({'to_account': 'Choose two different accounts.'})
+            attrs['category'] = ''
+        else:
+            if bool(src) == bool(dst):
+                raise serializers.ValidationError({'from_account': 'A correction adds to one account or takes from one account.'})
+            attrs['category'] = ''
+        return attrs
+
+    def create(self, validated_data):
+        user = self.context['request'].user
+        if not can_record_money(user):
+            raise BusinessError('Only the accountant or the General Manager can record company money.', code='forbidden', status_code=403)
+        t = MoneyTransaction(recorded_by=user, **validated_data)
+        # the General Manager's own entries, money coming in and transfers count at once
+        if user.role == 'admin' or not money_needs_approval(t):
+            t.status, t.decided_by, t.decided_at = MoneyTransaction.Status.APPROVED, user, timezone.now()
+        with transaction.atomic():
+            if t.status == MoneyTransaction.Status.APPROVED and t.from_account:
+                assert_account_covers(t.from_account, t.amount, t.branch)
+            t.code = f'TRX-{Sequence.next("money"):04d}'  # numbered only once accepted: no gaps
+            t.save()
+        return t
+
+
+def money_snapshot(t: MoneyTransaction) -> dict:
+    return {
+        'date': t.date.isoformat(), 'kind': t.kind, 'category': t.category, 'amount': t.amount, 'from_account': t.from_account,
+        'to_account': t.to_account, 'payee': t.payee, 'reference': t.reference, 'note': t.note, 'status': t.status,
+    }

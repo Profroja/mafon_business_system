@@ -20,6 +20,7 @@ import type {
   TransferStatus,
   Unit,
   User,
+  MoneyTransaction,
 } from '@/data/types'
 
 const emptySettings: CompanySettings = {
@@ -54,6 +55,7 @@ const collections = {
   closings: '/closings',
   remittances: '/remittances',
   editLogs: '/edit-logs',
+  money: '/money-transactions',
 } as const
 type CollectionKey = keyof typeof collections
 
@@ -87,6 +89,7 @@ interface DataState {
   closings: DailyClosing[]
   remittances: Remittance[]
   editLogs: EditLog[]
+  money: MoneyTransaction[]
   settings: CompanySettings
 
   /** Load everything this user may see. Endpoints the user has no access to load as empty lists. */
@@ -99,9 +102,15 @@ interface DataState {
   addSale: (s: NewSale) => Promise<Sale>
   setSaleStatus: (id: string, status: 'completed' | 'cancelled') => Promise<void>
   /** General Manager / Supervisor: change a recorded sale, with a reason */
-  editSale: (id: string, e: { items: { productId: string; qty: number; price: number }[]; discount: number; paymentMethod: PaymentMethod; reference: string; customerId: string | null; reason: string }) => Promise<Sale>
+  editSale: (
+    id: string,
+    e: { items: { productId: string; qty: number; price: number }[]; discount: number; paymentMethod: PaymentMethod; reference: string; customerId: string | null; reason: string },
+  ) => Promise<Sale>
   deleteSale: (id: string, reason: string) => Promise<void>
-  editExpense: (id: string, e: { date: string; purpose: string; amount: number; payee: string; note: string; paidFrom?: 'takings' | 'safe'; receiptFile?: string | null; reason: string }) => Promise<Expense>
+  editExpense: (
+    id: string,
+    e: { date: string; purpose: string; amount: number; payee: string; note: string; paidFrom?: 'takings' | 'safe'; receiptFile?: string | null; reason: string },
+  ) => Promise<Expense>
   addReceipt: (r: Omit<StockReceipt, 'id' | 'code' | 'receivedBy'>) => Promise<StockReceipt>
   addTransfer: (t: Pick<Transfer, 'fromBranchId' | 'toBranchId' | 'items' | 'note'>) => Promise<Transfer>
   setTransferStatus: (id: string, status: TransferStatus) => Promise<void>
@@ -123,6 +132,9 @@ interface DataState {
   addCategory: (c: Omit<Category, 'id'>) => Promise<void>
   removeCategory: (id: string) => Promise<void>
   removeExpense: (id: string, reason: string) => Promise<void>
+  addMoney: (m: Omit<MoneyTransaction, 'id' | 'code' | 'status' | 'recordedBy' | 'decidedBy' | 'decidedAt' | 'receiptUrl' | 'createdAt'> & { receiptFile?: string | null }) => Promise<MoneyTransaction>
+  decideMoney: (id: string, status: 'approved' | 'rejected') => Promise<void>
+  removeMoney: (id: string, reason: string) => Promise<void>
   addUnit: (u: Omit<Unit, 'id'>) => Promise<Unit>
   removeUnit: (id: string) => Promise<void>
   updateSettings: (patch: Partial<CompanySettings>) => Promise<void>
@@ -146,6 +158,7 @@ const empty = {
   closings: [],
   remittances: [],
   editLogs: [],
+  money: [],
   settings: emptySettings,
 }
 
@@ -308,6 +321,20 @@ export const useData = create<DataState>((set, getState) => ({
   addCategory: async (c) => {
     const full = await post<Category>('/categories', c)
     set((s) => ({ categories: upsert(s.categories, full) }))
+  },
+  addMoney: async (m) => {
+    const full = await post<MoneyTransaction>('/money-transactions', m)
+    set((s) => ({ money: upsert(s.money, full) }))
+    return full
+  },
+  decideMoney: async (id, status) => {
+    const full = await post<MoneyTransaction>(`/money-transactions/${id}/status`, { status })
+    set((s) => ({ money: upsert(s.money, full) }))
+  },
+  removeMoney: async (id, reason) => {
+    await post(`/money-transactions/${id}/delete`, { reason })
+    set((s) => ({ money: s.money.filter((m) => m.id !== id) }))
+    await getState().refresh('editLogs')
   },
   removeExpense: async (id, reason) => {
     await post(`/expenses/${id}/delete`, { reason })

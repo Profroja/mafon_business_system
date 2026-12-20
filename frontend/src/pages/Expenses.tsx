@@ -66,6 +66,7 @@ export default function Expenses() {
   }, [editLogs, range, branch, scope])
 
   const remittances = useData((s) => s.remittances)
+  const money = useData((s) => s.money)
   const kpi = useMemo(() => {
     // Cash the branch can spend: what is kept in the safe + today's cash sales − today's expenses.
     // Bank and Lipa Namba sales are not in the shop, so they do not count. Once today is closed, its cash is already in the safe.
@@ -77,7 +78,7 @@ export default function Expenses() {
     let spent = 0
     for (const b of branches.filter((x) => !scope || x.id === scope)) {
       deposited += closings.filter((c) => c.branchId === b.id).reduce((a, c) => a + c.deposited, 0)
-      safe += safeBalance(closings, remittances, all, b.id)
+      safe += safeBalance(closings, remittances, all, b.id, undefined, money)
       if (closings.some((c) => c.branchId === b.id && c.day === today)) continue
       const bm = dayMoney(sales, all, today, b.id)
       cashSales += bm.cash
@@ -414,12 +415,13 @@ function ExpenseForm({ open, onClose, expense, closedDay }: { open: boolean; onC
   const allExpenses = useData((s) => s.expenses)
   const closings = useData((s) => s.closings)
   const remittances = useData((s) => s.remittances)
+  const money = useData((s) => s.money)
   // what each source has right now for this branch (an expense being edited is left out, so its own amount is available again)
   const others = allExpenses.filter((e) => e.id !== expense?.id)
   const day = f.date || isoDay(new Date())
   const dayClosed = closings.some((c) => c.branchId === f.branchId && c.day === day)
   const dm = dayMoney(sales, others, day, f.branchId)
-  const have = { takings: dayClosed ? 0 : dm.cash - dm.expenseTotal, safe: safeBalance(closings, remittances, others, f.branchId) }
+  const have = { takings: dayClosed ? 0 : dm.cash - dm.expenseTotal, safe: safeBalance(closings, remittances, others, f.branchId, undefined, money) }
   const amount = Number(f.amount) || 0
 
   const close = () => {

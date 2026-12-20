@@ -48,6 +48,7 @@ export default function Reports() {
   const products = useData((s) => s.products)
   const branches = useData((s) => s.branches)
   const closings = useData((s) => s.closings)
+  const allMoney = useData((s) => s.money)
 
   const [tab, setTab] = useState<Tab>('sales')
   const [range, setRange] = useState<RangeValue>(defaultRange('30'))
@@ -226,6 +227,11 @@ export default function Reports() {
     )
   }
 
+  // company running costs recorded on Company Money (payroll, rent, tax…); stock purchases count through the cost of goods sold
+  const COSTS = ['payroll', 'rent', 'tax', 'utilities', 'transport', 'bank_charges', 'other']
+  const costs = allMoney.filter((m) => m.status === 'approved' && m.kind === 'payment' && COSTS.includes(m.category) && (!branchId || m.branchId === branchId) && (!bounds || inRange(m.date, bounds)))
+  const otherTot = sum(costs, (m) => m.amount)
+
   if (tab === 'profit') {
     const perBranch = branches
       .filter((b) => !branchId || b.id === branchId)
@@ -234,11 +240,15 @@ export default function Reports() {
         const rev = sumSales(bs)
         const cost = sum(bs, (s) => sum(s.items, (i) => i.qty * buy(i.productId)))
         const exp = sumExpenses(expenses.filter((e) => e.branchId === b.id))
-        return { b, rev, cost, exp, gross: rev - cost, net: rev - cost - exp, n: bs.length, units: sum(bs, (s) => sum(s.items, (i) => i.qty)) }
+        const other = sum(
+          costs.filter((m) => m.branchId === b.id),
+          (m) => m.amount,
+        )
+        return { b, rev, cost, exp, other, gross: rev - cost, net: rev - cost - exp - other, n: bs.length, units: sum(bs, (s) => sum(s.items, (i) => i.qty)) }
       })
     {
       const gross = revenue - cogs
-      const net = gross - expTotal
+      const net = gross - expTotal - otherTot
       const monthly = monthlySeries(
         allSales.filter((s) => !branchId || s.branchId === branchId),
         allExpenses.filter((e) => !branchId || e.branchId === branchId),
@@ -247,10 +257,27 @@ export default function Reports() {
       blocks = [
         {
           title: t('reports.profitByBranch'),
-          headers: [t('common.branch'), t('reports.revenue'), t('reports.cogs'), t('reports.gross'), t('nav.expenses'), t('reports.net')],
-          align: ['l', 'r', 'r', 'r', 'r', 'r'],
-          rows: perBranch.map((r) => [r.b.name, r.rev, r.cost, r.gross, r.exp, r.net < 0 ? { v: r.net, tone: 'red' } : r.net]),
-          foot: [t('common.total'), revenue, cogs, gross, expTotal, net < 0 ? { v: net, tone: 'red' } : net],
+          headers: [t('common.branch'), t('reports.revenue'), t('reports.cogs'), t('reports.gross'), t('nav.expenses'), t('reports.otherCosts'), t('reports.net')],
+          align: ['l', 'r', 'r', 'r', 'r', 'r', 'r'],
+          rows: perBranch.map((r) => [r.b.name, r.rev, r.cost, r.gross, r.exp, r.other, r.net < 0 ? { v: r.net, tone: 'red' } : r.net]),
+          foot: [t('common.total'), revenue, cogs, gross, expTotal, otherTot, net < 0 ? { v: net, tone: 'red' } : net],
+        },
+        {
+          title: t('reports.otherCostsTable'),
+          headers: [t('money.type'), t('reports.txCount'), t('common.amount'), '%'],
+          align: ['l', 'r', 'r', 'r'],
+          rows: COSTS.map((c) => ({ c, list: costs.filter((m) => m.category === c) }))
+            .filter((x) => x.list.length)
+            .map((x) => [
+              t(`money.cat.${x.c}`),
+              x.list.length,
+              sum(x.list, (m) => m.amount),
+              pctOf(
+                sum(x.list, (m) => m.amount),
+                otherTot,
+              ),
+            ]),
+          foot: [t('common.total'), costs.length, otherTot, otherTot ? '100%' : ''],
         },
         {
           title: t('expenses.byCategory'),
@@ -266,6 +293,7 @@ export default function Reports() {
         { label: t('reports.cogs'), value: tzs(cogs) },
         { label: t('reports.gross'), value: tzs(gross) },
         { label: t('nav.expenses'), value: tzs(expTotal) },
+        { label: t('reports.otherCosts'), value: tzs(otherTot) },
         { label: t('reports.net'), value: { v: tzs(net), tone: net < 0 ? 'red' : 'green' } },
         { label: t('reports.margin'), value: pctOf(net, revenue) },
       ]
@@ -275,7 +303,7 @@ export default function Reports() {
             <KpiCard label={t('reports.revenue')} value={tzs(revenue)} icon={TrendingUp} accent="navy" />
             <KpiCard label={t('reports.cogs')} value={tzs(cogs)} icon={Package} accent="sky" />
             <KpiCard label={t('reports.gross')} value={tzs(gross)} icon={Coins} accent="green" foot={pctOf(gross, revenue)} />
-            <KpiCard label={t('nav.expenses')} value={tzs(expTotal)} icon={Wallet} accent="violet" />
+            <KpiCard label={t('nav.expenses')} value={tzs(expTotal + otherTot)} icon={Wallet} accent="violet" foot={`${t('reports.otherCosts')}: ${num(otherTot)}`} />
             <KpiCard label={t('reports.net')} value={tzs(net)} icon={Coins} accent={net >= 0 ? 'green' : 'red'} foot={`${t('reports.margin')}: ${pctOf(net, revenue)}`} />
           </div>
           <Card>

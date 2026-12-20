@@ -1,4 +1,4 @@
-import type { DailyClosing, Expense, Remittance, Sale } from '@/data/types'
+import type { DailyClosing, Expense, MoneyTransaction, Remittance, Sale } from '@/data/types'
 import { isoDay } from './utils'
 
 /**
@@ -97,10 +97,13 @@ export function sumMoney(days: DayMoney[]) {
 }
 
 /** Cash in a branch's safe (or all branches'): kept at closings, minus older cash-out records and approved expenses paid from the safe */
-export function safeBalance(closings: DailyClosing[], remittances: Remittance[], expenses: Expense[], branchId: string | null, excludeExpense?: string) {
+export function safeBalance(closings: DailyClosing[], remittances: Remittance[], expenses: Expense[], branchId: string | null, excludeExpense?: string, money: MoneyTransaction[] = []) {
   const mine = (id: string) => !branchId || id === branchId
   const kept = closings.filter((c) => mine(c.branchId)).reduce((a, c) => a + c.keptInSafe, 0)
   const out = remittances.filter((r) => mine(r.branchId)).reduce((a, r) => a + r.amount, 0)
   const spent = expenses.filter((e) => mine(e.branchId) && e.status === 'approved' && e.paidFrom === 'safe' && e.id !== excludeExpense).reduce((a, e) => a + e.amount, 0)
-  return kept - out - spent
+  // company money moved into or out of the safe by the accountant / General Manager
+  const ok = money.filter((m) => mine(m.branchId) && m.status === 'approved')
+  const moved = ok.filter((m) => m.toAccount === 'safe').reduce((a, m) => a + m.amount, 0) - ok.filter((m) => m.fromAccount === 'safe').reduce((a, m) => a + m.amount, 0)
+  return kept - out - spent + moved
 }

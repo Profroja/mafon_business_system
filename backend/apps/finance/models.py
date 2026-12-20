@@ -107,3 +107,55 @@ class Remittance(BaseModel):
 
     class Meta:
         ordering = ['-date']
+
+
+class MoneyTransaction(BaseModel):
+    """Company money moved by the accountant or the General Manager, outside the shop's sales and expenses:
+    payroll, purchases and other payments, money coming in, transfers between accounts, and corrections.
+    Bank and Lipa Namba are one company account each; the safe belongs to a branch."""
+
+    class Kind(models.TextChoices):
+        PAYMENT = 'payment'  # money out: payroll, purchases, rent, tax…
+        INCOME = 'income'  # money in: capital, loan, other income
+        TRANSFER = 'transfer'  # from one account to another (total unchanged)
+        ADJUSTMENT = 'adjustment'  # correction to match a statement (in or out)
+
+    class Account(models.TextChoices):
+        SAFE = 'safe'
+        BANK = 'bank'
+        MOBILE = 'mobile'
+
+    class Status(models.TextChoices):
+        PENDING = 'pending'
+        APPROVED = 'approved'
+        REJECTED = 'rejected'
+
+    PAYMENT_CATEGORIES = ['payroll', 'purchase', 'rent', 'tax', 'utilities', 'transport', 'bank_charges', 'other']
+    INCOME_CATEGORIES = ['capital', 'loan', 'other_income']
+    # running costs that lower the profit (stock purchases are counted through the cost of goods sold instead)
+    COST_CATEGORIES = ['payroll', 'rent', 'tax', 'utilities', 'transport', 'bank_charges', 'other']
+
+    code = models.CharField(max_length=20, unique=True)
+    date = models.DateTimeField()
+    kind = models.CharField(max_length=12, choices=Kind.choices)
+    category = models.CharField(max_length=20, blank=True)
+    amount = models.PositiveBigIntegerField()
+    # the branch the money belongs to (the safe's branch; head-office money is recorded against the main store)
+    branch = models.ForeignKey('org.Branch', on_delete=models.PROTECT, related_name='money_transactions')
+    from_account = models.CharField(max_length=10, choices=Account.choices, blank=True)
+    to_account = models.CharField(max_length=10, choices=Account.choices, blank=True)
+    payee = models.CharField(max_length=120, blank=True)
+    reference = models.CharField(max_length=60, blank=True)
+    note = models.TextField()
+    receipt = models.FileField(upload_to='money/', blank=True, null=True)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
+    recorded_by = models.ForeignKey(User, on_delete=models.PROTECT, related_name='+')
+    decided_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.PROTECT, related_name='+')
+    decided_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-date']
+        indexes = [models.Index(fields=['status', 'date'])]
+
+    def __str__(self):
+        return f'{self.code} {self.kind} {self.amount}'

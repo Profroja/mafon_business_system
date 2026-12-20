@@ -89,6 +89,23 @@ export default function Ledger() {
       case 'safe_out':
         return t('ledger.k.safeOut', { to: d.recipient || '—' })
       default:
+        if (e.kind.startsWith('money_')) {
+          const void_ = e.kind.endsWith('_void')
+          const k = d.kind
+          const cat = d.category ? t(`money.cat.${d.category}`) : ''
+          const acc = (a?: string) => (a ? t(`ledger.acc.${a === 'mobile' ? 'mobile' : a}`) : '')
+          const text =
+            k === 'payment'
+              ? t('ledger.k.moneyPayment', { cat, note: d.note })
+              : k === 'income'
+                ? t('ledger.k.moneyIncome', { cat, note: d.note })
+                : k === 'transfer'
+                  ? e.amountOut > 0 !== void_
+                    ? t('ledger.k.moneyTransferOut', { to: acc(d.to), note: d.note })
+                    : t('ledger.k.moneyTransferIn', { from: acc(d.from), note: d.note })
+                  : t('ledger.k.moneyAdjustment', { note: d.note })
+          return (void_ ? t('ledger.k.moneyVoid', { text }) : text) + (d.payee ? ` · ${d.payee}` : '')
+        }
         return e.kind
     }
   }

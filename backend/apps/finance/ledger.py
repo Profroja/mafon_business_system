@@ -6,8 +6,11 @@ so it can never disagree with the rest of the system. Four money accounts per br
 
 - till    Taslimu Dukani: cash taken at the counter that the day has not yet closed
 - safe    Sefu: cash kept in the branch safe at closing
-- bank    Benki: bank sales and cash banked at closing
-- mobile  Lipa Namba: M-Pesa, Tigo Pesa and Airtel Money sales
+- bank    Benki: bank sales and cash banked at closing (one company account; entries keep their branch)
+- mobile  Lipa Namba: M-Pesa, Tigo Pesa and Airtel Money sales (one company account)
+
+Company money recorded by the accountant or General Manager (payroll, purchases, money in, transfers,
+corrections) moves money between these accounts once approved.
 
 Every entry moves money into (amount_in) or out of (amount_out) one account. A closing is a transfer:
 the day's cash leaves the till and lands in the safe and/or the bank. Deleted sales and expenses keep
@@ -27,7 +30,7 @@ from apps.common.access import can_view, company_wide
 from apps.common.models import EditLog
 from apps.sales.models import Sale
 
-from .models import DailyClosing, Expense, Remittance
+from .models import DailyClosing, Expense, MoneyTransaction, Remittance
 
 ACCOUNTS = ['till', 'safe', 'bank', 'mobile']
 MOBILE = {Sale.Payment.MPESA, Sale.Payment.TIGOPESA, Sale.Payment.AIRTEL}
@@ -88,7 +91,7 @@ def build_entries(branch_ids: list[str] | None, until: datetime) -> list[Entry]:
 
     # Sales: money in on the account it was paid to. Deleted sales: reversed on the day they were deleted.
     deleted_sales = set(EditLog.objects.filter(kind='sale', action='delete').values_list('record_id', flat=True))
-    for s in scoped(Sale.objects.filter(date__lte=until, status__in=[Sale.Status.COMPLETED, Sale.Status.CANCELLED])):
+    for s in scoped(Sale.objects.filter(date__lte=until, status__in=[Sale.Status.COMPLETED, Sale.Status.CANCELLED]).order_by('date', 'created_at')):
         if s.status == Sale.Status.CANCELLED and s.pk not in deleted_sales:
             continue  # a draft that was dropped: no money ever moved
         acc = account_for_payment(s.payment_method)
@@ -98,7 +101,7 @@ def build_entries(branch_ids: list[str] | None, until: datetime) -> list[Entry]:
             _signed(out, Entry(s.cancelled_at, str(s.branch_id), acc, 'sale_void', s.receipt_no, -s.total, str(s.pk), det))
 
     # Approved expenses: money out of the till (day's cash) or the safe
-    for e in scoped(Expense.objects.filter(date__lte=until, status=Expense.Status.APPROVED)):
+    for e in scoped(Expense.objects.filter(date__lte=until, status=Expense.Status.APPROVED).order_by('date', 'created_at')):
         acc = 'safe' if e.paid_from == Expense.PaidFrom.SAFE else 'till'
         _signed(out, Entry(e.date, str(e.branch_id), acc, 'expense', e.code, -e.amount, str(e.pk), {'purpose': e.purpose, 'payee': e.payee, 'paid_from': e.paid_from}))
 
@@ -133,7 +136,33 @@ def build_entries(branch_ids: list[str] | None, until: datetime) -> list[Entry]:
     for r in scoped(Remittance.objects.filter(date__lte=until)):
         _signed(out, Entry(r.date, str(r.branch_id), 'safe', 'safe_out', r.reference or '—', -r.amount, str(r.pk), {'channel': r.channel, 'recipient': r.recipient, 'note': r.note}))
 
-    out.sort(key=lambda e: (e.at, e.order))
+    # Company money recorded by the accountant / General Manager: out of one account, into another
+    def money(t_at, branch_id, code, record_id, src, dst, amount, det, void=False):
+        sign = -1 if void else 1
+        kind = det['kind']
+        if src:
+            _signed(out, Entry(t_at, branch_id, src, f'money_{kind}' + ('_void' if void else ''), code, -amount * sign, record_id, det))
+        if dst:
+            _signed(out, Entry(t_at, branch_id, dst, f'money_{kind}' + ('_void' if void else ''), code, amount * sign, record_id, det))
+
+    for t in scoped(MoneyTransaction.objects.filter(date__lte=until, status=MoneyTransaction.Status.APPROVED).order_by('date', 'created_at')):
+        det = {'kind': t.kind, 'category': t.category, 'payee': t.payee, 'note': t.note, 'reference': t.reference, 'from': t.from_account, 'to': t.to_account}
+        money(t.date, str(t.branch_id), t.code, str(t.pk), t.from_account, t.to_account, t.amount, det)
+    for log in scoped(EditLog.objects.filter(kind='money', action='delete', created_at__lte=until)):
+        b = log.before or {}
+        if b.get('status') != MoneyTransaction.Status.APPROVED:
+            continue
+        det = {'kind': b.get('kind', ''), 'category': b.get('category', ''), 'payee': b.get('payee', ''), 'note': b.get('note', ''), 'reference': b.get('reference', ''), 'from': b.get('from_account', ''), 'to': b.get('to_account', ''), 'reason': log.reason}
+        amount = int(b.get('amount') or 0)
+        try:
+            at = datetime.fromisoformat(b['date'])
+        except (KeyError, TypeError, ValueError):
+            at = log.created_at
+        if at <= until:
+            money(at, str(log.branch_id), log.code, str(log.record_id), b.get('from_account', ''), b.get('to_account', ''), amount, det)
+        money(log.created_at, str(log.branch_id), log.code, str(log.record_id), b.get('from_account', ''), b.get('to_account', ''), amount, det, void=True)
+
+    out.sort(key=lambda e: (e.at, e.order))  # stable: same-moment entries keep the order they were recorded in
     return out
 
 

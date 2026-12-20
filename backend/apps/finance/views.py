@@ -10,9 +10,18 @@ from apps.common.errors import BusinessError
 from apps.common.time import local_day
 from apps.common.viewsets import CreateListRetrieve, ScopedViewSet
 
-from .models import DailyClosing, Expense, Remittance
-from .serializers import DailyClosingSerializer, ExpenseEditSerializer, ExpenseSerializer, RemittanceSerializer, expense_snapshot, verify_closing
-from .services import assert_safe_covers, refresh_closing
+from .models import DailyClosing, Expense, MoneyTransaction, Remittance
+from .serializers import (
+    DailyClosingSerializer,
+    ExpenseEditSerializer,
+    ExpenseSerializer,
+    MoneyTransactionSerializer,
+    RemittanceSerializer,
+    expense_snapshot,
+    money_snapshot,
+    verify_closing,
+)
+from .services import assert_account_covers, assert_safe_covers, refresh_closing
 
 
 class DecisionSerializer(serializers.Serializer):
@@ -115,3 +124,53 @@ class RemittanceViewSet(CreateListRetrieve, ScopedViewSet):
     read_pages = ['cashflow', 'closing']
     write_page = 'cashflow'
     branch_fields = ['branch']
+
+
+class MoneyTransactionViewSet(CreateListRetrieve, ScopedViewSet):
+    """Company money: payroll, purchases, money in, transfers and corrections (accountant and General Manager)."""
+
+    queryset = MoneyTransaction.objects.all()
+    serializer_class = MoneyTransactionSerializer
+    read_pages = ['moneyTx', 'ledger', 'reports']
+    write_page = 'moneyTx'
+    branch_fields = ['branch']
+
+    def get_permissions(self):
+        if self.action in ('status', 'remove'):
+            from rest_framework.permissions import IsAuthenticated
+
+            return [IsAuthenticated()]
+        return super().get_permissions()
+
+    @action(detail=True, methods=['post'])
+    def status(self, request, pk=None):
+        """The General Manager approves or rejects a payment."""
+        if request.user.role != 'admin':
+            raise BusinessError('Only the General Manager approves payments.', code='forbidden', status_code=403)
+        s = DecisionSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        with transaction.atomic():
+            t = MoneyTransaction.objects.select_for_update().get(pk=self.get_object().pk)
+            if t.status != MoneyTransaction.Status.PENDING:
+                raise BusinessError('This payment has already been decided.', code='stale')
+            if s.validated_data['status'] == 'approved' and t.from_account:
+                assert_account_covers(t.from_account, t.amount, t.branch)
+            t.status, t.decided_by, t.decided_at = s.validated_data['status'], request.user, timezone.now()
+            t.save(update_fields=['status', 'decided_by', 'decided_at', 'updated_at'])
+        return Response(MoneyTransactionSerializer(t, context=self.get_serializer_context()).data)
+
+    @action(detail=True, methods=['post'], url_path='delete')
+    def remove(self, request, pk=None):
+        """General Manager: delete any entry with a reason. Accountant: withdraw their own entry while it waits."""
+        t = self.get_object()
+        user = request.user
+        own_pending = user.role == 'accountant' and t.recorded_by_id == user.pk and t.status == MoneyTransaction.Status.PENDING
+        if user.role != 'admin' and not own_pending:
+            raise BusinessError('Only the General Manager can delete this entry.', code='forbidden', status_code=403)
+        reason = clean_reason(request.data.get('reason'))
+        with transaction.atomic():
+            write_log(kind='money', record=t, code=t.code, branch=t.branch, action='delete', reason=reason, user=user, before=money_snapshot(t))
+            if t.receipt:
+                t.receipt.delete(save=False)
+            t.delete()
+        return Response(status=204)

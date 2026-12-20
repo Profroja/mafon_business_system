@@ -1,4 +1,4 @@
-import { ArrowLeftRight, BookCheck, BookOpen, Boxes, ChartColumn, HandCoins, LayoutDashboard, ReceiptText, Settings, ShoppingCart, Store, UserCog, Users, Wallet, type LucideIcon } from 'lucide-react'
+import { ArrowLeftRight, BookCheck, BookOpen, Boxes, ChartColumn, HandCoins, Landmark, LayoutDashboard, ReceiptText, Settings, ShoppingCart, Store, UserCog, Users, Wallet, type LucideIcon } from 'lucide-react'
 import type { NavKey } from '@/store/session'
 
 export interface NavItem {
@@ -30,6 +30,7 @@ export const navGroups: { key: string; items: NavItem[] }[] = [
       { key: 'closing', path: '/daily-closing', icon: BookCheck },
       { key: 'cashflow', path: '/cash-flow', icon: HandCoins },
       { key: 'expenses', path: '/expenses', icon: Wallet },
+      { key: 'moneyTx', path: '/money', icon: Landmark },
       { key: 'ledger', path: '/ledger', icon: BookOpen },
       { key: 'reports', path: '/reports', icon: ChartColumn },
     ],

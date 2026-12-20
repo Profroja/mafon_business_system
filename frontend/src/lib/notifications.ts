@@ -5,7 +5,7 @@ import { isoDay } from './utils'
 
 export interface AppNotification {
   id: string
-  kind: 'out' | 'low' | 'transfer' | 'expense' | 'closing' | 'unclosed'
+  kind: 'out' | 'low' | 'transfer' | 'expense' | 'closing' | 'unclosed' | 'money'
   productId?: string
   branchId: string
   refId?: string
@@ -25,6 +25,7 @@ export function useNotifications(): AppNotification[] {
   const expenses = useData((s) => s.expenses)
   const settings = useData((s) => s.settings)
   const closings = useData((s) => s.closings)
+  const money = useData((s) => s.money)
 
   return useMemo(() => {
     if (!user) return []
@@ -88,6 +89,20 @@ export function useNotifications(): AppNotification[] {
         })
       }
     }
+    if (user.role === 'admin') {
+      for (const m of money) {
+        if (m.status !== 'pending' || (scope && m.branchId !== scope)) continue
+        list.push({
+          id: `money-${m.id}`,
+          kind: 'money',
+          branchId: m.branchId,
+          refId: m.id,
+          at: m.date,
+          link: '/money',
+          params: { code: m.code, amount: m.amount.toLocaleString('en-US'), note: m.note },
+        })
+      }
+    }
     if (abilities.verifyClosing(user.role) || user.role === 'auditor') {
       for (const c of closings) {
         if (c.status !== 'submitted' || (scope && c.branchId !== scope)) continue
@@ -106,7 +121,7 @@ export function useNotifications(): AppNotification[] {
         }
       }
     }
-    const rank = { unclosed: 0, out: 1, closing: 2, transfer: 3, expense: 4, low: 5 }
+    const rank = { unclosed: 0, money: 1, out: 2, closing: 3, transfer: 4, expense: 5, low: 6 }
     return list.sort((a, b) => rank[a.kind] - rank[b.kind] || b.at.localeCompare(a.at))
-  }, [user, scope, stock, products, branches, transfers, expenses, settings, closings])
+  }, [user, scope, stock, products, branches, transfers, expenses, settings, closings, money])
 }
