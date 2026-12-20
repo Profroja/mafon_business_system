@@ -4,6 +4,7 @@ from rest_framework.routers import DefaultRouter
 from apps.accounts import views as accounts
 from apps.common.editlog import EditLogViewSet
 from apps.finance import views as finance
+from apps.finance.ledger import LedgerView
 from apps.inventory import views as inventory
 from apps.org import views as org
 from apps.sales import views as sales
@@ -33,5 +34,6 @@ urlpatterns = [
     path('auth/me', accounts.MeView.as_view()),
     path('auth/password', accounts.PasswordView.as_view()),
     path('settings', org.CompanySettingsView.as_view()),
+    path('ledger', LedgerView.as_view()),
     path('', include(router.urls)),
 ]

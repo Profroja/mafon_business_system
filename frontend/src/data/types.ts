@@ -13,6 +13,7 @@ export type NavKey =
   | 'stockIn'
   | 'transfers'
   | 'expenses'
+  | 'ledger'
   | 'customers'
   | 'branches'
   | 'reports'
@@ -279,4 +280,29 @@ export interface EditLog {
   before: Record<string, unknown>
   after: Record<string, unknown>
   createdAt: string
+}
+
+/** The money ledger (GET /ledger): four money accounts with running balances */
+export type LedgerAccount = 'till' | 'safe' | 'bank' | 'mobile'
+export interface LedgerEntry {
+  id: string
+  date: string
+  branchId: string
+  account: LedgerAccount
+  kind: 'sale' | 'sale_void' | 'expense' | 'expense_void' | 'closing_till' | 'closing_bank' | 'closing_safe' | 'safe_out'
+  ref: string
+  amountIn: number
+  amountOut: number
+  balance: number
+  recordId: string
+  details: { method?: string; reference?: string; purpose?: string; payee?: string; paidFrom?: string; reason?: string; depositReference?: string; recipient?: string; day?: string }
+}
+export interface LedgerData {
+  from: string | null
+  to: string
+  account: LedgerAccount | 'all'
+  opening: number
+  closing: number
+  accounts: { account: LedgerAccount; opening: number; in: number; out: number; closing: number }[]
+  entries: LedgerEntry[]
 }

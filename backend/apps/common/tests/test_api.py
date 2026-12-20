@@ -601,3 +601,69 @@ class PaidFromSafeTests(Base):
         c.post('/api/expenses', {**body, 'amount': 10000}, format='json')  # safe now 25,000
         r = c.post(f"/api/expenses/{e['id']}/status", {'status': 'approved'}, format='json')
         self.assertEqual(r.json()['code'], 'safe_short')
+
+
+class LedgerTests(Base):
+    """The money ledger: every sale, expense, closing and safe payment, with running balances per account."""
+
+    def sell(self, method, qty=1, user=None):
+        r = self.client_for(user or self.sales1).post('/api/sales', {'items': [{'productId': str(self.prod.pk), 'qty': qty, 'price': 28000}], 'paymentMethod': method, 'status': 'completed'}, format='json')
+        self.assertEqual(r.status_code, 201, r.content)
+        return r.json()
+
+    def bal(self, data):
+        return {a['account']: a['closing'] for a in data['accounts']}
+
+    def test_ledger_follows_the_money(self):
+        from apps.finance.models import DailyClosing
+        from apps.finance.services import day_money
+        StockLevel.objects.create(product=self.prod, branch=self.b2, qty=5)
+        self.sell('cash', 2)  # 56,000 till
+        sale = self.sell('cash', 1)  # 28,000 till
+        self.sell('bank', 1)  # 28,000 bank
+        self.sell('mpesa', 1)  # 28,000 Lipa Namba
+        self.sell('cash', 1, user=self.sales2)  # other branch
+        m = self.client_for(self.mgr1)
+        m.post('/api/expenses', {'date': timezone.now().isoformat(), 'purpose': 'Chai', 'amount': 4000, 'branchId': str(self.b1.pk), 'paidFrom': 'takings'}, format='json')
+
+        # who may open it: managers, accountant, auditor; supervisors only their branch
+        for u in (self.sales1, self.store1):
+            self.assertEqual(self.client_for(u).get('/api/ledger').status_code, 403, u.username)
+        d = m.get('/api/ledger').json()
+        self.assertEqual(self.bal(d), {'till': 80000, 'safe': 0, 'bank': 28000, 'mobile': 28000})
+        self.assertTrue(all(e['branchId'] == str(self.b1.pk) for e in d['entries']))
+        self.assertEqual(self.bal(self.client_for(self.aud).get('/api/ledger').json())['till'], 108000)  # both branches
+        self.assertEqual(self.bal(self.client_for(self.acc).get(f'/api/ledger?branch={self.b2.pk}').json())['till'], 28000)
+
+        # running balance on one account
+        till = m.get('/api/ledger?account=till').json()
+        self.assertEqual([e['balance'] for e in till['entries']], [56000, 84000, 80000])
+        self.assertEqual((till['opening'], till['closing']), (0, 80000))
+
+        # closing the day: 30,000 to the bank, the rest to the safe; the till is empty
+        DailyClosing.objects.create(branch=self.b1, day=timezone.localdate(), submitted_by=self.mgr1, deposited=30000, **day_money(self.b1, timezone.localdate()))
+        d = m.get('/api/ledger').json()
+        self.assertEqual(self.bal(d), {'till': 0, 'safe': 50000, 'bank': 58000, 'mobile': 28000})
+        self.assertEqual(d['closing'], 136000)  # all four accounts together
+
+        # deleting a sale after closing: the entry stays and a reversal follows; the closing is refreshed
+        r = self.client_for(self.mgr1).post(f"/api/sales/{sale['id']}/delete", {'reason': 'Mteja amerudisha'}, format='json')
+        self.assertEqual(r.status_code, 200, r.content)
+        till = m.get('/api/ledger?account=till').json()
+        self.assertEqual([e['kind'] for e in till['entries']], ['sale', 'sale', 'expense', 'sale_void', 'closing_till'])
+        self.assertEqual(self.bal(m.get('/api/ledger').json()), {'till': 0, 'safe': 22000, 'bank': 58000, 'mobile': 28000})
+
+        # an expense paid from the safe, then deleted: out of the safe, then back
+        from apps.finance.models import Expense
+        e = Expense.objects.create(code='EXP-9001', date=timezone.now(), purpose='Mafuta', amount=2000, branch=self.b1, status='approved', paid_from='safe', recorded_by=self.mgr1)
+        self.assertEqual(self.bal(m.get('/api/ledger').json())['safe'], 20000)
+        r = m.post(f'/api/expenses/{e.pk}/delete', {'reason': 'Imeandikwa mara mbili'}, format='json')
+        self.assertEqual(r.status_code, 204, r.content)
+        safe = m.get('/api/ledger?account=safe').json()
+        self.assertEqual(sorted(x['kind'] for x in safe['entries']), ['closing_safe', 'expense', 'expense_void'])
+        self.assertEqual(safe['closing'], 22000)
+
+        # a period starting tomorrow: everything is in the opening balance
+        tomorrow = (timezone.localdate() + timezone.timedelta(days=1)).isoformat()
+        d = m.get(f'/api/ledger?from={tomorrow}').json()
+        self.assertEqual((d['opening'], d['entries']), (108000, []))

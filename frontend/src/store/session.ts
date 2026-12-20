@@ -84,16 +84,16 @@ export function useScopeBranch(): string | null {
 }
 
 // Must match backend/apps/common/access.py
-export const ALL_PAGES: NavKey[] = ['dashboard', 'pos', 'sales', 'dailySales', 'closing', 'cashflow', 'inventory', 'transfers', 'expenses', 'customers', 'branches', 'reports', 'users', 'settings']
+export const ALL_PAGES: NavKey[] = ['dashboard', 'pos', 'sales', 'dailySales', 'closing', 'cashflow', 'inventory', 'transfers', 'expenses', 'ledger', 'customers', 'branches', 'reports', 'users', 'settings']
 
 /** The General Manager oversees: every page except the POS */
 const ADMIN_PAGES: NavKey[] = ALL_PAGES.filter((p) => p !== 'pos')
 
 export const roleAccess: Record<Role, NavKey[]> = {
   admin: ADMIN_PAGES,
-  accountant: ['dashboard', 'sales', 'dailySales', 'closing', 'cashflow', 'inventory', 'transfers', 'expenses', 'customers', 'branches', 'reports'],
-  auditor: ['dashboard', 'sales', 'dailySales', 'closing', 'cashflow', 'inventory', 'transfers', 'expenses', 'customers', 'branches', 'reports'],
-  branch_manager: ['dashboard', 'pos', 'sales', 'dailySales', 'closing', 'cashflow', 'inventory', 'transfers', 'expenses', 'customers', 'reports'],
+  accountant: ['dashboard', 'sales', 'dailySales', 'closing', 'cashflow', 'inventory', 'transfers', 'expenses', 'ledger', 'customers', 'branches', 'reports'],
+  auditor: ['dashboard', 'sales', 'dailySales', 'closing', 'cashflow', 'inventory', 'transfers', 'expenses', 'ledger', 'customers', 'branches', 'reports'],
+  branch_manager: ['dashboard', 'pos', 'sales', 'dailySales', 'closing', 'cashflow', 'inventory', 'transfers', 'expenses', 'ledger', 'customers', 'reports'],
   sales: ['dashboard', 'pos', 'sales', 'closing', 'inventory', 'expenses', 'customers'],
   storekeeper: ['dashboard', 'inventory', 'transfers'],
 }
