@@ -76,6 +76,9 @@ export default function Expenses() {
     let deposited = 0
     let cashSales = 0
     let spent = 0
+    // today's non-cash sales (not in the shop, so not in the figure, but shown so the full sales add up)
+    let bank = 0
+    let lipa = 0
     for (const b of branches.filter((x) => !scope || x.id === scope)) {
       deposited += closings.filter((c) => c.branchId === b.id).reduce((a, c) => a + c.deposited, 0)
       safe += safeBalance(closings, remittances, all, b.id, undefined, money)
@@ -83,6 +86,8 @@ export default function Expenses() {
       const bm = dayMoney(sales, all, today, b.id)
       cashSales += bm.cash
       spent += bm.expenseTotal
+      bank += bm.bank
+      lipa += bm.lipaNamba
     }
     const waiting = scoped.filter((e) => e.status === 'pending')
     return {
@@ -90,6 +95,8 @@ export default function Expenses() {
       deposited,
       cashSales,
       spent,
+      bank,
+      lipa,
       today: m.expenseTotal + m.safeExpenseTotal,
       remaining: safe + cashSales - spent,
       pending: waiting.length,
@@ -234,7 +241,12 @@ export default function Expenses() {
           value={tzs(kpi.remaining)}
           icon={Wallet}
           accent="green"
-          foot={t('expenses.remainingSub', { safe: num(kpi.safe), cash: num(kpi.cashSales), exp: num(kpi.spent) })}
+          foot={
+            <>
+              <span className="block">{t('expenses.remainingSub', { safe: num(kpi.safe), cash: num(kpi.cashSales), exp: num(kpi.spent) })}</span>
+              <span className="block">{t('expenses.notCash', { lipa: num(kpi.lipa), bank: num(kpi.bank) })}</span>
+            </>
+          }
         />
         <KpiCard label={t('expenses.safeBalance')} value={tzs(kpi.safe)} icon={Vault} accent="violet" foot={t('expenses.safeFoot', { amount: num(kpi.deposited) })} />
         <KpiCard label={t('expenses.today')} value={tzs(kpi.today)} icon={CalendarDays} accent="sky" />

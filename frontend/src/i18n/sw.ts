@@ -652,6 +652,7 @@ const sw = {
     new: 'Rekodi Matumizi',
     remaining: 'Taslimu Iliyobaki Leo',
     remainingSub: 'Sefu {{safe}} + taslimu ya leo {{cash}} − matumizi {{exp}}',
+    notCash: 'Lipa Namba {{lipa}} · Benki {{bank}} (si taslimu, hazihesabiwi hapa)',
     pendingTitle: 'Yanasubiri Idhini',
     pendingFoot: '{{amount}} bado hayajahesabiwa',
     today: 'Matumizi ya Leo',
@@ -855,6 +856,7 @@ const sw = {
     default: 'kawaida',
   },
   closing: {
+    awaitClose: 'Inasubiri kufungwa',
     verifyShort: 'Kagua',
     slipShort: 'Hati',
     receiptPhoto: 'Risiti',

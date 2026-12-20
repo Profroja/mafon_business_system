@@ -135,8 +135,8 @@ export default function DailyClosing({ embedded = false, range }: { embedded?: b
                   r.m.bank,
                   r.m.lipaNamba,
                   r.m.cashOnHand < 0 ? { v: r.m.cashOnHand, tone: 'red' as const } : r.m.cashOnHand,
-                  r.c ? r.c.keptInSafe : '—',
-                  r.c ? (r.c.depositReference ? `${num(r.c.deposited)} · ${r.c.depositReference}` : r.c.deposited) : '—',
+                  r.c ? r.c.keptInSafe : t('closing.awaitClose'),
+                  r.c ? (r.c.depositReference ? `${num(r.c.deposited)} · ${r.c.depositReference}` : r.c.deposited) : t('closing.awaitClose'),
                   st === 'verified' ? { v: t(`closing.state.${st}`), tone: 'green' as const } : st === 'open' ? { v: t(`closing.state.${st}`), tone: 'orange' as const } : t(`closing.state.${st}`),
                   by,
                 ]
@@ -243,7 +243,11 @@ export default function DailyClosing({ embedded = false, range }: { embedded?: b
                     <td className="tabular hidden px-3 py-2.5 text-right text-slate-600 lg:table-cell">{num(r.m.lipaNamba)}</td>
                     <td className="tabular px-3 py-2.5 text-right font-semibold whitespace-nowrap text-slate-900">{num(r.m.cashOnHand)}</td>
                     <td className="tabular px-3 py-2.5 text-right whitespace-nowrap">
-                      {r.c ? <span className={cn('font-medium', r.c.keptInSafe < 0 ? 'text-red-600' : 'text-amber-800')}>{num(r.c.keptInSafe)}</span> : <span className="text-slate-300">—</span>}
+                      {r.c ? (
+                        <span className={cn('font-medium', r.c.keptInSafe < 0 ? 'text-red-600' : 'text-amber-800')}>{num(r.c.keptInSafe)}</span>
+                      ) : (
+                        <span className="text-xs whitespace-nowrap text-slate-400 italic">{t('closing.awaitClose')}</span>
+                      )}
                     </td>
                     <td className="px-3 py-2.5 text-right whitespace-nowrap">
                       {r.c ? (
@@ -252,7 +256,7 @@ export default function DailyClosing({ embedded = false, range }: { embedded?: b
                           {r.c.deposited > 0 && slipBtn(r.c.depositSlipUrl, `${t('closing.viewSlip')} · ${L.branch(r.b)?.name} · ${fmtDate(`${r.day}T12:00:00`)}`, t('closing.slipShort'))}
                         </span>
                       ) : (
-                        <span className="text-slate-300">—</span>
+                        <span className="text-xs whitespace-nowrap text-slate-400 italic">{t('closing.awaitClose')}</span>
                       )}
                     </td>
                     <td className="px-3 py-2.5" title={who || undefined}>

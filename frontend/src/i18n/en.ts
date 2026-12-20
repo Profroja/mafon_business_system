@@ -654,6 +654,7 @@ const en: Dict = {
     new: 'Record Expense',
     remaining: 'Cash Remaining Today',
     remainingSub: 'Safe {{safe}} + today\'s cash {{cash}} − expenses {{exp}}',
+    notCash: 'Lipa Namba {{lipa}} · Bank {{bank}} (not cash, not counted here)',
     pendingTitle: 'Waiting for Approval',
     pendingFoot: '{{amount}} not counted yet',
     today: 'Expenses Today',
@@ -857,6 +858,7 @@ const en: Dict = {
     default: 'default',
   },
   closing: {
+    awaitClose: 'Waiting for closing',
     verifyShort: 'Review',
     slipShort: 'Slip',
     receiptPhoto: 'Receipt',
