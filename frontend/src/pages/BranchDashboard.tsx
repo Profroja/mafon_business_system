@@ -149,14 +149,14 @@ export default function BranchDashboard() {
                 <th className="w-6 py-2.5" />
                 <th className="px-3 py-2.5">{t('common.date')}</th>
                 <th className="px-3 py-2.5 text-right">{t('dashboard.salesCount')}</th>
-                <th className="hidden px-3 py-2.5 text-right lg:table-cell">{t('dashboard.itemsSold')}</th>
-                <th className="hidden px-3 py-2.5 text-right xl:table-cell">{t('payment.cash')}</th>
-                <th className="hidden px-3 py-2.5 text-right xl:table-cell">{t('cashflow.lipaNamba')}</th>
-                <th className="hidden px-3 py-2.5 text-right xl:table-cell">{t('cashflow.bank')}</th>
+                <th className="px-3 py-2.5 text-right">{t('dashboard.itemsSold')}</th>
+                <th className="px-3 py-2.5 text-right">{t('payment.cash')}</th>
+                <th className="px-3 py-2.5 text-right">{t('cashflow.lipaNamba')}</th>
+                <th className="px-3 py-2.5 text-right">{t('cashflow.bank')}</th>
                 <th className="px-3 py-2.5 text-right">{t('dashboard.totalSales')}</th>
-                <th className="hidden px-3 py-2.5 text-right md:table-cell">{t('nav.expenses')}</th>
+                <th className="px-3 py-2.5 text-right">{t('nav.expenses')}</th>
                 <th className="px-3 py-2.5 text-right">{t('closing.cashOnHand')}</th>
-                <th className="hidden px-5 py-2.5 sm:table-cell">{t('dashboard.books')}</th>
+                <th className="px-5 py-2.5">{t('dashboard.books')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -174,14 +174,14 @@ export default function BranchDashboard() {
                       <td className="py-3 text-slate-400">{!future && <ChevronDown className={cn('size-4 transition', isOpen && 'rotate-180')} />}</td>
                       <DateCell day={m.day} future={future} />
                       <td className="tabular px-3 py-3 text-right text-slate-700">{v(m.sales.length)}</td>
-                      <td className="tabular hidden px-3 py-3 text-right text-slate-700 lg:table-cell">{v(items)}</td>
-                      <td className="tabular hidden px-3 py-3 text-right text-slate-700 xl:table-cell">{v(m.cash)}</td>
-                      <td className="tabular hidden px-3 py-3 text-right text-slate-700 xl:table-cell">{v(m.lipaNamba)}</td>
-                      <td className="tabular hidden px-3 py-3 text-right text-slate-700 xl:table-cell">{v(m.bank)}</td>
+                      <td className="tabular px-3 py-3 text-right text-slate-700">{v(items)}</td>
+                      <td className="tabular px-3 py-3 text-right text-slate-700">{v(m.cash)}</td>
+                      <td className="tabular px-3 py-3 text-right text-slate-700">{v(m.lipaNamba)}</td>
+                      <td className="tabular px-3 py-3 text-right text-slate-700">{v(m.bank)}</td>
                       <td className="tabular px-3 py-3 text-right font-semibold text-slate-900">{v(m.total)}</td>
-                      <td className="tabular hidden px-3 py-3 text-right md:table-cell">{v(m.expenseTotal, 'text-red-600')}</td>
+                      <td className="tabular px-3 py-3 text-right">{v(m.expenseTotal, 'text-red-600')}</td>
                       <td className="tabular px-3 py-3 text-right font-semibold text-navy-900">{future ? '' : num(m.cashOnHand)}</td>
-                      <td className="hidden px-5 py-3 sm:table-cell">{!future && <BooksBadge state={closing?.status ?? 'open'} />}</td>
+                      <td className="px-5 py-3">{!future && <BooksBadge state={closing?.status ?? 'open'} />}</td>
                     </tr>
                     {isOpen && (
                       <tr className="bg-slate-50/60">
@@ -199,14 +199,14 @@ export default function BranchDashboard() {
                 <td colSpan={2} />
                 <td className="px-3 py-3 uppercase">{t('common.total')}</td>
                 <td className="tabular px-3 py-3 text-right">{num(sum((r) => r.m.sales.length))}</td>
-                <td className="tabular hidden px-3 py-3 text-right lg:table-cell">{num(sum((r) => r.items))}</td>
-                <td className="tabular hidden px-3 py-3 text-right xl:table-cell">{num(sum((r) => r.m.cash))}</td>
-                <td className="tabular hidden px-3 py-3 text-right xl:table-cell">{num(sum((r) => r.m.lipaNamba))}</td>
-                <td className="tabular hidden px-3 py-3 text-right xl:table-cell">{num(sum((r) => r.m.bank))}</td>
+                <td className="tabular px-3 py-3 text-right">{num(sum((r) => r.items))}</td>
+                <td className="tabular px-3 py-3 text-right">{num(sum((r) => r.m.cash))}</td>
+                <td className="tabular px-3 py-3 text-right">{num(sum((r) => r.m.lipaNamba))}</td>
+                <td className="tabular px-3 py-3 text-right">{num(sum((r) => r.m.bank))}</td>
                 <td className="tabular px-3 py-3 text-right">{num(sum((r) => r.m.total))}</td>
-                <td className="tabular hidden px-3 py-3 text-right text-red-600 md:table-cell">{num(sum((r) => r.m.expenseTotal))}</td>
+                <td className="tabular px-3 py-3 text-right text-red-600">{num(sum((r) => r.m.expenseTotal))}</td>
                 <td className="tabular px-3 py-3 text-right text-navy-900">{num(sum((r) => r.m.cashOnHand))}</td>
-                <td className="hidden sm:table-cell" />
+                <td className="hidden" />
               </tr>
             </tfoot>
           </table>

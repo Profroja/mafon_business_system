@@ -231,6 +231,8 @@ export default function CashFlow({ embedded = false }: { embedded?: boolean }) {
                         ''
                       ) : weekCustody[i].closed ? (
                         <span className="font-medium text-amber-800">{num(weekCustody[i].kept)}</span>
+                      ) : !r.total && !r.expenses.length ? (
+                        <span className="text-slate-300">—</span>
                       ) : (
                         <span className="text-xs text-slate-400">{t('cashflow.notClosed')}</span>
                       )}
@@ -249,6 +251,8 @@ export default function CashFlow({ embedded = false }: { embedded?: boolean }) {
                             ),
                           )}
                         </span>
+                      ) : !r.total && !r.expenses.length ? (
+                        <span className="text-slate-300">—</span>
                       ) : (
                         <span className="text-xs text-slate-400">{t('cashflow.notClosed')}</span>
                       )}

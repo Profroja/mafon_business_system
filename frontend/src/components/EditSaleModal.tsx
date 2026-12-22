@@ -113,7 +113,7 @@ export function EditSaleModal({ sale, onClose }: { sale: Sale; onClose: () => vo
               <th className="px-3 py-2">{t('edits.product')}</th>
               <th className="w-28 px-2 py-2 text-right">{t('edits.qty')}</th>
               <th className="w-32 px-2 py-2 text-right">{t('edits.price')}</th>
-              <th className="hidden w-28 px-2 py-2 text-right sm:table-cell">{t('edits.lineTotal')}</th>
+              <th className="w-28 px-2 py-2 text-right">{t('edits.lineTotal')}</th>
               <th className="w-10 px-2 py-2">
                 <span className="sr-only">{t('common.delete')}</span>
               </th>
@@ -137,7 +137,7 @@ export function EditSaleModal({ sale, onClose }: { sale: Sale; onClose: () => vo
                   <td className="px-2 py-2">
                     <AmountInput value={l.price} onValueChange={(v) => set(i, { price: v })} invalid={!!errors[`p${i}`]} className="tabular h-9 text-right" />
                   </td>
-                  <td className="tabular hidden px-2 py-4 text-right font-semibold text-slate-900 sm:table-cell">{num(Math.round(Number(l.qty || 0) * Number(l.price || 0)))}</td>
+                  <td className="tabular px-2 py-4 text-right font-semibold text-slate-900">{num(Math.round(Number(l.qty || 0) * Number(l.price || 0)))}</td>
                   <td className="px-2 py-2">
                     <button
                       onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))}

@@ -75,7 +75,6 @@ export default function Customers() {
       render: (c) => (
         <div>
           <p className="font-medium text-slate-900">{c.name}</p>
-          <p className="text-xs text-slate-400 md:hidden">{c.phone}</p>
         </div>
       ),
       sortValue: (c) => c.name,

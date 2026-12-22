@@ -20,8 +20,9 @@ import { sumMoney } from '@/lib/money'
 import type { ReportDoc } from '@/lib/report'
 import { cn, fmtDate, fmtDateTime, isoDay, num, tzs } from '@/lib/utils'
 
-type State = 'open' | 'submitted' | 'verified'
-const stateTone: Record<State, Tone> = { open: 'orange', submitted: 'blue', verified: 'green' }
+// 'quiet': a past day with no sales and no expenses — nothing to close
+type State = 'open' | 'submitted' | 'verified' | 'quiet'
+const stateTone: Record<State, Tone> = { open: 'orange', submitted: 'blue', verified: 'green', quiet: 'neutral' }
 
 function shiftDay(day: string, n: number) {
   const d = new Date(`${day}T12:00:00`)
@@ -29,7 +30,7 @@ function shiftDay(day: string, n: number) {
   return isoDay(d)
 }
 
-type Row = { day: string; b: string; m: DayMoney; c?: Closing }
+type Row = { day: string; b: string; m: DayMoney; c?: Closing; quiet: boolean }
 
 /** One table of each branch's days. The branch closes a day and the accountant reviews it, each with one button and a confirmation popup. */
 /** On the dashboard, `range` (the dashboard's date filter) replaces the table's own From/To boxes. */
@@ -67,7 +68,9 @@ export default function DailyClosing({ embedded = false, range }: { embedded?: b
         const opened = branches.find((x) => x.id === b)?.openedAt
         if (opened && d < opened.slice(0, 10)) continue // no rows before the branch opened
         const c = closings.find((c) => c.branchId === b && c.day === d)
-        out.push({ day: d, b, m: dayMoney(sales, expenses, d, b), c })
+        const m = dayMoney(sales, expenses, d, b)
+        const quiet = !c && d < today && m.total === 0 && !expenses.some((e) => e.branchId === b && isoDay(new Date(e.date)) === d)
+        out.push({ day: d, b, m, c, quiet })
       }
     }
     return out
@@ -124,7 +127,7 @@ export default function DailyClosing({ embedded = false, range }: { embedded?: b
               ],
               align: ['l', ...(showBranch ? ['l' as const] : []), 'r', 'r', 'r', 'r', 'r', 'r', 'r', 'r', 'l', 'l'],
               rows: rows.map((r) => {
-                const st: State = r.c?.status ?? 'open'
+                const st: State = r.c?.status ?? (r.quiet ? 'quiet' : 'open')
                 const by = r.c ? [L.user(r.c.submittedBy)?.name, r.c.verifiedBy && L.user(r.c.verifiedBy)?.name].filter(Boolean).join(' / ') : '—'
                 return [
                   fmtDate(`${r.day}T12:00:00`, { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' }),
@@ -135,8 +138,8 @@ export default function DailyClosing({ embedded = false, range }: { embedded?: b
                   r.m.bank,
                   r.m.lipaNamba,
                   r.m.cashOnHand < 0 ? { v: r.m.cashOnHand, tone: 'red' as const } : r.m.cashOnHand,
-                  r.c ? r.c.keptInSafe : t('closing.awaitClose'),
-                  r.c ? (r.c.depositReference ? `${num(r.c.deposited)} · ${r.c.depositReference}` : r.c.deposited) : t('closing.awaitClose'),
+                  r.c ? r.c.keptInSafe : r.quiet ? '—' : t('closing.awaitClose'),
+                  r.c ? (r.c.depositReference ? `${num(r.c.deposited)} · ${r.c.depositReference}` : r.c.deposited) : r.quiet ? '—' : t('closing.awaitClose'),
                   st === 'verified' ? { v: t(`closing.state.${st}`), tone: 'green' as const } : st === 'open' ? { v: t(`closing.state.${st}`), tone: 'orange' as const } : t(`closing.state.${st}`),
                   by,
                 ]
@@ -196,12 +199,12 @@ export default function DailyClosing({ embedded = false, range }: { embedded?: b
                 <SnTh />
                 <th className="px-3 py-2.5">{t('common.date')}</th>
                 {showBranch && <th className="px-3 py-2.5">{t('common.branch')}</th>}
-                <th className="hidden px-3 py-2.5 text-right sm:table-cell">
+                <th className="px-3 py-2.5 text-right">
                   <TwoLine text={t('closing.totalSales')} />
                 </th>
-                <th className="hidden px-3 py-2.5 text-right md:table-cell">{t('nav.expenses')}</th>
-                <th className="hidden px-3 py-2.5 text-right lg:table-cell">{t('cashflow.bank')}</th>
-                <th className="hidden px-3 py-2.5 text-right lg:table-cell">
+                <th className="px-3 py-2.5 text-right">{t('nav.expenses')}</th>
+                <th className="px-3 py-2.5 text-right">{t('cashflow.bank')}</th>
+                <th className="px-3 py-2.5 text-right">
                   <TwoLine text={t('cashflow.lipaNamba')} />
                 </th>
                 <th className="px-3 py-2.5 text-right">
@@ -226,7 +229,7 @@ export default function DailyClosing({ embedded = false, range }: { embedded?: b
                 </tr>
               )}
               {rows.map((r, i) => {
-                const st: State = r.c?.status ?? 'open'
+                const st: State = r.c?.status ?? (r.quiet ? 'quiet' : 'open')
                 const who =
                   r.c &&
                   (r.c.verifiedBy
@@ -237,14 +240,16 @@ export default function DailyClosing({ embedded = false, range }: { embedded?: b
                     <SnTd n={i + 1} className="py-2.5" />
                     <td className="px-3 py-2.5 text-slate-800">{fmtDate(`${r.day}T12:00:00`, { weekday: 'short', day: 'numeric', month: 'short' })}</td>
                     {showBranch && <td className="min-w-20 px-3 py-2.5 text-slate-600">{L.branch(r.b)?.name}</td>}
-                    <td className="tabular hidden px-3 py-2.5 text-right font-medium whitespace-nowrap text-slate-900 sm:table-cell">{num(r.m.total)}</td>
-                    <td className="tabular hidden px-3 py-2.5 text-right text-red-600 md:table-cell">{r.m.expenseTotal ? `−${num(r.m.expenseTotal)}` : '—'}</td>
-                    <td className="tabular hidden px-3 py-2.5 text-right text-slate-600 lg:table-cell">{num(r.m.bank)}</td>
-                    <td className="tabular hidden px-3 py-2.5 text-right text-slate-600 lg:table-cell">{num(r.m.lipaNamba)}</td>
+                    <td className="tabular px-3 py-2.5 text-right font-medium whitespace-nowrap text-slate-900">{num(r.m.total)}</td>
+                    <td className="tabular px-3 py-2.5 text-right text-red-600">{r.m.expenseTotal ? `−${num(r.m.expenseTotal)}` : '—'}</td>
+                    <td className="tabular px-3 py-2.5 text-right text-slate-600">{num(r.m.bank)}</td>
+                    <td className="tabular px-3 py-2.5 text-right text-slate-600">{num(r.m.lipaNamba)}</td>
                     <td className="tabular px-3 py-2.5 text-right font-semibold whitespace-nowrap text-slate-900">{num(r.m.cashOnHand)}</td>
                     <td className="tabular px-3 py-2.5 text-right whitespace-nowrap">
                       {r.c ? (
                         <span className={cn('font-medium', r.c.keptInSafe < 0 ? 'text-red-600' : 'text-amber-800')}>{num(r.c.keptInSafe)}</span>
+                      ) : r.quiet ? (
+                        <span className="text-slate-300">—</span>
                       ) : (
                         <span className="text-xs whitespace-nowrap text-slate-400 italic">{t('closing.awaitClose')}</span>
                       )}
@@ -255,6 +260,8 @@ export default function DailyClosing({ embedded = false, range }: { embedded?: b
                           <span className="tabular font-medium text-sky-800">{num(r.c.deposited)}</span>
                           {r.c.deposited > 0 && slipBtn(r.c.depositSlipUrl, `${t('closing.viewSlip')} · ${L.branch(r.b)?.name} · ${fmtDate(`${r.day}T12:00:00`)}`, t('closing.slipShort'))}
                         </span>
+                      ) : r.quiet ? (
+                        <span className="text-slate-300">—</span>
                       ) : (
                         <span className="text-xs whitespace-nowrap text-slate-400 italic">{t('closing.awaitClose')}</span>
                       )}
@@ -569,7 +576,7 @@ function ReviewModal({ row, onClose, onConfirm }: { row: Row; onClose: () => voi
                   <th className={th}>{t('table.serial')}</th>
                   <th className={th}>{t('closing.particular')}</th>
                   <th className={`${th} text-right`}>{t('closing.qty')}</th>
-                  <th className={`${th} hidden text-right sm:table-cell`}>{t('closing.unitPrice')}</th>
+                  <th className={`${th} text-right`}>{t('closing.unitPrice')}</th>
                   <th className={`${th} text-right`}>{t('closing.amount')}</th>
                 </tr>
               </thead>
@@ -593,31 +600,19 @@ function ReviewModal({ row, onClose, onConfirm }: { row: Row; onClose: () => voi
                       </div>
                     </td>
                     <td className="tabular px-3 py-2 text-right">{num(it.qty)}</td>
-                    <td className="tabular hidden px-3 py-2 text-right text-slate-600 sm:table-cell">{num(it.price)}</td>
+                    <td className="tabular px-3 py-2 text-right text-slate-600">{num(it.price)}</td>
                     <td className="tabular px-3 py-2 text-right font-medium text-slate-900">{num(it.qty * it.price)}</td>
                   </tr>
                 ))}
                 {discount > 0 && (
                   <tr>
                     <td />
-                    <td colSpan={2} className="px-3 py-2 text-slate-600 sm:hidden">
-                      {t('closing.discount')}
-                    </td>
-                    <td colSpan={3} className="px-3 py-2 text-slate-600 max-sm:hidden">
-                      {t('closing.discount')}
-                    </td>
                     <td className="tabular px-3 py-2 text-right text-red-600">−{num(discount)}</td>
                   </tr>
                 )}
               </tbody>
               <tfoot>
                 <tr className="border-t border-line bg-slate-50/70 font-semibold">
-                  <td colSpan={3} className="px-3 py-2 text-slate-800 sm:hidden">
-                    {t('closing.totalSales')}
-                  </td>
-                  <td colSpan={4} className="px-3 py-2 text-slate-800 max-sm:hidden">
-                    {t('closing.totalSales')}
-                  </td>
                   <td className="tabular px-3 py-2 text-right text-slate-900">{num(row.m.total)}</td>
                 </tr>
               </tfoot>

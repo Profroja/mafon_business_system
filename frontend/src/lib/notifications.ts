@@ -25,6 +25,7 @@ export function useNotifications(): AppNotification[] {
   const expenses = useData((s) => s.expenses)
   const settings = useData((s) => s.settings)
   const closings = useData((s) => s.closings)
+  const sales = useData((s) => s.sales)
   const money = useData((s) => s.money)
 
   return useMemo(() => {
@@ -116,12 +117,14 @@ export function useNotifications(): AppNotification[] {
         const yd = isoDay(y)
         for (const b of branches) {
           if (scope && b.id !== scope) continue
-          if (!closings.some((c) => c.branchId === b.id && c.day === yd))
+          const busy =
+            sales.some((s) => s.branchId === b.id && s.status === 'completed' && isoDay(new Date(s.date)) === yd) || expenses.some((e) => e.branchId === b.id && isoDay(new Date(e.date)) === yd)
+          if (busy && !closings.some((c) => c.branchId === b.id && c.day === yd))
             list.push({ id: `uncl-${b.id}-${yd}`, kind: 'unclosed', branchId: b.id, at: new Date().toISOString(), link: '/daily-closing', params: { branch: b.name, day: yd } })
         }
       }
     }
     const rank = { unclosed: 0, money: 1, out: 2, closing: 3, transfer: 4, expense: 5, low: 6 }
     return list.sort((a, b) => rank[a.kind] - rank[b.kind] || b.at.localeCompare(a.at))
-  }, [user, scope, stock, products, branches, transfers, expenses, settings, closings, money])
+  }, [user, scope, stock, products, branches, transfers, expenses, settings, closings, money, sales])
 }

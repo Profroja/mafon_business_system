@@ -915,6 +915,7 @@ const sw = {
     copied: 'Muhtasari umenakiliwa — bandika kwenye WhatsApp.',
     copyFailed: 'Imeshindikana kunakili. Jaribu tena.',
     state: {
+      quiet: 'Hakuna mauzo',
       open: 'Haijafungwa',
       submitted: 'Imetumwa · Inasubiri Ukaguzi',
       verified: 'Imekaguliwa',

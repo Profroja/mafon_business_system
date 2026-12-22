@@ -917,6 +917,7 @@ const en: Dict = {
     copied: 'Summary copied — paste it into WhatsApp.',
     copyFailed: 'Could not copy. Please try again.',
     state: {
+      quiet: 'No sales',
       open: 'Not Closed',
       submitted: 'Sent · Awaiting Review',
       verified: 'Reviewed',

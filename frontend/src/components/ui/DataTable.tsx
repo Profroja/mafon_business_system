@@ -11,18 +11,8 @@ export interface Column<T> {
   sortValue?: (row: T) => string | number
   align?: 'left' | 'right' | 'center'
   className?: string
-  /** hide the column on screens narrower than this ('wide' = 1800px) */
+  /** no longer used: every column shows on every screen (tables scroll sideways on phones) */
   hideBelow?: 'sm' | 'md' | 'lg' | 'xl' | '2xl' | 'wide' | 'xwide'
-}
-
-const hide = {
-  sm: 'hidden sm:table-cell',
-  md: 'hidden md:table-cell',
-  lg: 'hidden lg:table-cell',
-  xl: 'hidden xl:table-cell',
-  '2xl': 'hidden 2xl:table-cell',
-  wide: 'hidden min-[1800px]:table-cell',
-  xwide: 'hidden min-[2200px]:table-cell',
 }
 
 export function DataTable<T>({
@@ -98,7 +88,6 @@ export function DataTable<T>({
                     'py-2.5 text-left text-[12px] font-semibold whitespace-nowrap text-slate-700 first:pl-5 last:pr-5',
                     c.align === 'right' && 'text-right',
                     c.align === 'center' && 'text-center',
-                    c.hideBelow && hide[c.hideBelow],
                   )}
                 >
                   {c.sortValue ? (
@@ -126,7 +115,6 @@ export function DataTable<T>({
                       dense ? 'py-2' : 'py-3',
                       c.align === 'right' && 'tabular text-right',
                       c.align === 'center' && 'text-center',
-                      c.hideBelow && hide[c.hideBelow],
                       c.className,
                     )}
                   >
@@ -143,13 +131,7 @@ export function DataTable<T>({
                 {columns.map((c, i) => (
                   <td
                     key={c.key}
-                    className={cn(
-                      compact ? 'px-2.5' : 'px-4',
-                      'py-3 whitespace-nowrap first:pl-5 last:pr-5',
-                      c.align === 'right' && 'tabular text-right',
-                      c.align === 'center' && 'text-center',
-                      c.hideBelow && hide[c.hideBelow],
-                    )}
+                    className={cn(compact ? 'px-2.5' : 'px-4', 'py-3 whitespace-nowrap first:pl-5 last:pr-5', c.align === 'right' && 'tabular text-right', c.align === 'center' && 'text-center')}
                   >
                     {foot[c.key] ?? (i === 0 ? footLabel : null)}
                   </td>
