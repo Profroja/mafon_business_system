@@ -75,6 +75,7 @@ export default function Expenses() {
     let safe = 0
     let deposited = 0
     let cashSales = 0
+    let debtCash = 0
     let spent = 0
     // today's non-cash sales (not in the shop, so not in the figure, but shown so the full sales add up)
     let bank = 0
@@ -85,6 +86,7 @@ export default function Expenses() {
       if (closings.some((c) => c.branchId === b.id && c.day === today)) continue
       const bm = dayMoney(sales, all, today, b.id)
       cashSales += bm.cash
+      debtCash += bm.debtCash
       spent += bm.expenseTotal
       bank += bm.bank
       lipa += bm.lipaNamba
@@ -94,11 +96,12 @@ export default function Expenses() {
       safe,
       deposited,
       cashSales,
+      debtCash,
       spent,
       bank,
       lipa,
       today: m.expenseTotal + m.safeExpenseTotal,
-      remaining: safe + cashSales - spent,
+      remaining: safe + cashSales + debtCash - spent,
       pending: waiting.length,
       pendingAmount: waiting.reduce((a, e) => a + e.amount, 0),
     }
@@ -243,7 +246,7 @@ export default function Expenses() {
           accent="green"
           foot={
             <>
-              <span className="block">{t('expenses.remainingSub', { safe: num(kpi.safe), cash: num(kpi.cashSales), exp: num(kpi.spent) })}</span>
+              <span className="block">{t('expenses.remainingSub', { safe: num(kpi.safe), cash: num(kpi.cashSales), debt: num(kpi.debtCash), exp: num(kpi.spent) })}</span>
               <span className="block">{t('expenses.notCash', { lipa: num(kpi.lipa), bank: num(kpi.bank) })}</span>
             </>
           }
@@ -433,7 +436,7 @@ function ExpenseForm({ open, onClose, expense, closedDay }: { open: boolean; onC
   const day = f.date || isoDay(new Date())
   const dayClosed = closings.some((c) => c.branchId === f.branchId && c.day === day)
   const dm = dayMoney(sales, others, day, f.branchId)
-  const have = { takings: dayClosed ? 0 : dm.cash - dm.expenseTotal, safe: safeBalance(closings, remittances, others, f.branchId, undefined, money) }
+  const have = { takings: dayClosed ? 0 : dm.cash + dm.debtCash - dm.expenseTotal, safe: safeBalance(closings, remittances, others, f.branchId, undefined, money) }
   const amount = Number(f.amount) || 0
 
   const close = () => {

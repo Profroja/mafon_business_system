@@ -665,7 +665,7 @@ const sw = {
     subtitle: 'Rekodi na idhinisha matumizi ya kila tawi.',
     new: 'Rekodi Matumizi',
     remaining: 'Taslimu Iliyobaki Leo',
-    remainingSub: 'Sefu {{safe}} + taslimu ya leo {{cash}} − matumizi {{exp}}',
+    remainingSub: 'Sefu {{safe}} + taslimu ya leo {{cash}} + madeni yaliyolipwa {{debt}} − matumizi {{exp}}',
     notCash: 'Lipa Namba {{lipa}} · Benki {{bank}} (si taslimu, hazihesabiwi hapa)',
     pendingTitle: 'Yanasubiri Idhini',
     pendingFoot: '{{amount}} bado hayajahesabiwa',

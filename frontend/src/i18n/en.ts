@@ -667,7 +667,7 @@ const en: Dict = {
     subtitle: 'Record and approve expenses for each branch.',
     new: 'Record Expense',
     remaining: 'Cash Remaining Today',
-    remainingSub: 'Safe {{safe}} + today\'s cash {{cash}} − expenses {{exp}}',
+    remainingSub: 'Safe {{safe}} + today\'s cash {{cash}} + debts paid {{debt}} − expenses {{exp}}',
     notCash: 'Lipa Namba {{lipa}} · Bank {{bank}} (not cash, not counted here)',
     pendingTitle: 'Waiting for Approval',
     pendingFoot: '{{amount}} not counted yet',
