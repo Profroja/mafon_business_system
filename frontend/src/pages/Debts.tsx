@@ -219,11 +219,31 @@ export default function Debts() {
   ]
 
   // Payments received in the period, and where the money went
-  const payRows = useMemo(() => {
-    const b = rangeBounds(range)
-    return debts.filter((d) => (!branchId || d.branchId === branchId) && (!b || inRange(d.date, b))).sort((a, b) => b.date.localeCompare(a.date))
-  }, [debts, branchId, range])
   const saleOf = (d: DebtPayment) => sales.find((s) => s.id === d.saleId)
+  // filters of the payments table: by sale, by customer, or by typing
+  const [paySale, setPaySale] = useState('all')
+  const [payCust, setPayCust] = useState('all')
+  const [payQ, setPayQ] = useState('')
+  const payBase = useMemo(() => {
+    const b = rangeBounds(range)
+    return debts.filter((d) => (!branchId || d.branchId === branchId) && (!b || inRange(d.date, b)))
+  }, [debts, branchId, range])
+  const paySales = useMemo(() => [...new Set(payBase.map((d) => d.saleId))].map((id) => sales.find((s) => s.id === id)).filter((s): s is Sale => !!s), [payBase, sales])
+  const payCustomers = useMemo(() => [...new Set(paySales.map((s) => s.customerId).filter(Boolean))] as string[], [paySales])
+  const payRows = useMemo(() => {
+    const s = payQ.trim().toLowerCase()
+    return payBase
+      .filter((d) => {
+        const sale = saleOf(d)
+        return (
+          (paySale === 'all' || d.saleId === paySale) &&
+          (payCust === 'all' || sale?.customerId === payCust) &&
+          (!s || [d.code, d.reference, sale?.receiptNo ?? '', sale?.creditNote ?? '', L.customer(sale?.customerId ?? null)?.name ?? ''].some((x) => x.toLowerCase().includes(s)))
+        )
+      })
+      .sort((a, b) => b.date.localeCompare(a.date))
+  }, [payBase, paySale, payCust, payQ, sales, L]) // eslint-disable-line react-hooks/exhaustive-deps
+  const rowOfSale = (id: string) => all.find((r) => r.sale.id === id)
   const payColumns: Column<DebtPayment>[] = [
     {
       key: 'date',
@@ -237,14 +257,36 @@ export default function Debts() {
       sortValue: (d) => d.date,
     },
     {
+      key: 'sale',
+      header: t('debts.paidFor'),
+      render: (d) => {
+        const sale = saleOf(d)
+        const r = rowOfSale(d.saleId)
+        return (
+          <button type="button" onClick={() => r && setViewing(r)} className="cursor-pointer text-left whitespace-nowrap hover:underline" title={t('common.view')}>
+            <span className="block font-medium text-navy-800">{sale?.receiptNo ?? '—'}</span>
+            <span className="text-xs text-slate-500">
+              {sale ? `${fmtDate(sale.date)} · ${t('debts.total')} ${num(sale.total)}` : ''}
+              {r && r.sale.status === 'completed' ? ` · ${t('debts.balance')} ${num(Math.max(0, r.balance))}` : ''}
+            </span>
+          </button>
+        )
+      },
+      sortValue: (d) => saleOf(d)?.receiptNo ?? '',
+    },
+    {
       key: 'customer',
       header: t('debts.customer'),
-      render: (d) => (
-        <div>
-          <p className="text-slate-900">{L.customer(saleOf(d)?.customerId ?? null)?.name ?? '—'}</p>
-          <p className="text-xs text-slate-400">{saleOf(d)?.receiptNo}</p>
-        </div>
-      ),
+      render: (d) => {
+        const sale = saleOf(d)
+        return (
+          <div className="min-w-36">
+            <p className="text-slate-900">{L.customer(sale?.customerId ?? null)?.name ?? '—'}</p>
+            {sale?.creditNote && <p className="text-xs text-slate-400">{sale.creditNote}</p>}
+          </div>
+        )
+      },
+      sortValue: (d) => L.customer(saleOf(d)?.customerId ?? null)?.name ?? '',
     },
     { key: 'branch', header: t('common.branch'), render: (d) => L.branch(d.branchId)?.name },
     {
@@ -307,18 +349,19 @@ export default function Debts() {
         title: t('debts.paymentsTitle'),
         tables: [
           {
-            headers: [t('common.date'), t('debts.code'), t('debts.customer'), t('common.branch'), t('debts.where'), t('debts.reference'), t('common.amount')],
-            align: ['l', 'l', 'l', 'l', 'l', 'l', 'r'],
+            headers: [t('common.date'), t('debts.code'), t('debts.paidFor'), t('debts.customer'), t('common.branch'), t('debts.where'), t('debts.reference'), t('common.amount')],
+            align: ['l', 'l', 'l', 'l', 'l', 'l', 'l', 'r'],
             rows: payRows.map((d) => [
               fmtDateTime(d.date),
               d.code,
+              saleOf(d)?.receiptNo ?? '',
               L.customer(saleOf(d)?.customerId ?? null)?.name ?? '',
               L.branch(d.branchId)?.name ?? '',
               t(`debts.method.${d.method}`),
               d.reference || '—',
               d.amount,
             ]),
-            foot: [t('common.total'), '', '', '', '', '', payRows.reduce((a, d) => a + d.amount, 0)],
+            foot: [t('common.total'), '', '', '', '', '', '', payRows.reduce((a, d) => a + d.amount, 0)],
             empty: t('debts.noPayments'),
           },
         ],
@@ -396,6 +439,34 @@ export default function Debts() {
       </Panel>
 
       <Panel tone="green" icon={Banknote} title={t('debts.paymentsTitle')} subtitle={`${where} · ${period}`}>
+        <div className="flex flex-col gap-2 border-b border-line px-4 py-3 sm:flex-row sm:flex-wrap sm:items-center">
+          <FilterSelect
+            value={payCust}
+            onChange={(v) => {
+              setPayCust(v)
+              setPaySale('all')
+            }}
+            active={payCust !== 'all'}
+          >
+            <option value="all">{t('debts.allCustomers')}</option>
+            {payCustomers.map((id) => (
+              <option key={id} value={id}>
+                {L.customer(id)?.name}
+              </option>
+            ))}
+          </FilterSelect>
+          <FilterSelect value={paySale} onChange={setPaySale} active={paySale !== 'all'}>
+            <option value="all">{t('debts.allSales')}</option>
+            {paySales
+              .filter((s) => payCust === 'all' || s.customerId === payCust)
+              .map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.receiptNo} · {L.customer(s.customerId)?.name} · {num(s.total)}
+                </option>
+              ))}
+          </FilterSelect>
+          <SearchBox value={payQ} onChange={setPayQ} placeholder={t('debts.paySearch')} />
+        </div>
         <DataTable
           rows={payRows}
           columns={payColumns}

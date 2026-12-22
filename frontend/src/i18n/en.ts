@@ -1257,6 +1257,10 @@ const en: Dict = {
     reload: 'Reload',
   },
   debts: {
+    paidFor: 'Paid for Sale',
+    allCustomers: 'All Customers',
+    allSales: 'All Credit Sales',
+    paySearch: 'Search payment no., receipt, customer…',
     w: {
       typeToSearch: 'Type a product name above to search.',
       phone: 'Phone Number',

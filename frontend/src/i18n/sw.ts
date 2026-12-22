@@ -1255,6 +1255,10 @@ const sw = {
     reload: 'Pakia Upya',
   },
   debts: {
+    paidFor: 'Malipo ya Mauzo (Deni)',
+    allCustomers: 'Wateja Wote',
+    allSales: 'Mauzo Yote ya Mkopo',
+    paySearch: 'Tafuta namba ya malipo, risiti, mteja…',
     w: {
       typeToSearch: 'Andika jina la bidhaa juu ili kuitafuta.',
       phone: 'Namba ya Simu',
