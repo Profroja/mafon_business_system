@@ -1253,6 +1253,7 @@ const sw = {
   },
   debts: {
     w: {
+      typeToSearch: 'Andika jina la bidhaa juu ili kuitafuta.',
       phone: 'Namba ya Simu',
       newDebt: 'Deni Jipya',
       title: 'Deni Jipya la Mteja / Kampuni ya Tenda',

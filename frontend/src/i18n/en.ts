@@ -1255,6 +1255,7 @@ const en: Dict = {
   },
   debts: {
     w: {
+      typeToSearch: 'Type a product name above to search.',
       phone: 'Phone Number',
       newDebt: 'New Debt',
       title: 'New Customer / Company Tender Debt',

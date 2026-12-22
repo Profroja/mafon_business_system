@@ -46,8 +46,9 @@ export function NewDebtWizard({ onClose }: { onClose: () => void }) {
   const qtyOf = (id: string) => stock.find((s) => s.productId === id && s.branchId === branchId)?.qty ?? 0
   const found = useMemo(() => {
     const s = q.trim().toLowerCase()
+    if (!s) return [] // the user searches; nothing is listed until they type
     return products
-      .filter((p) => qtyOf(p.id) > 0 && (!s || p.name.toLowerCase().includes(s)))
+      .filter((p) => qtyOf(p.id) > 0 && p.name.toLowerCase().includes(s))
       .sort((a, b) => a.name.localeCompare(b.name))
       .slice(0, 30)
   }, [products, stock, q, branchId]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -193,7 +194,7 @@ export function NewDebtWizard({ onClose }: { onClose: () => void }) {
                 <Plus className="size-4 shrink-0 text-navy-600" />
               </button>
             ))}
-            {!found.length && <p className="col-span-full py-4 text-center text-sm text-slate-500">{t('common.noResults')}</p>}
+            {!found.length && <p className="col-span-full py-4 text-center text-sm text-slate-500">{q.trim() ? t('common.noResults') : t('debts.w.typeToSearch')}</p>}
           </div>
           {lines.length > 0 && (
             <div className="overflow-x-auto rounded-xl border border-line">
