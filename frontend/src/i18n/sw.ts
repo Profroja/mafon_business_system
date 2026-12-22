@@ -1255,6 +1255,8 @@ const sw = {
     reload: 'Pakia Upya',
   },
   debts: {
+    created: 'Tarehe Deni Lilipoundwa',
+    goodsLeft: 'Bidhaa zilitoka {{date}}',
     paidFor: 'Malipo ya Mauzo (Deni)',
     allCustomers: 'Wateja Wote',
     allSales: 'Mauzo Yote ya Mkopo',

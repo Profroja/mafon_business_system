@@ -152,15 +152,29 @@ export default function Debts() {
 
   const columns: Column<Row>[] = [
     {
+      key: 'created',
+      header: t('debts.created'),
+      render: (r) => {
+        const at = r.sale.createdAt ?? r.sale.date
+        return (
+          <div className="whitespace-nowrap">
+            <p className="font-medium text-slate-900">{fmtDate(at)}</p>
+            <p className="text-xs text-slate-400">{fmtDateTime(at).split(', ').pop()}</p>
+          </div>
+        )
+      },
+      sortValue: (r) => r.sale.createdAt ?? r.sale.date,
+    },
+    {
       key: 'receipt',
       header: t('debts.sale'),
       render: (r) => (
         <div className="whitespace-nowrap">
           <p className="font-medium text-slate-900">{r.sale.receiptNo}</p>
-          <p className="text-xs text-slate-400">{fmtDate(r.sale.date)}</p>
+          {r.sale.status === 'completed' && <p className="text-xs text-slate-400">{t('debts.goodsLeft', { date: fmtDate(r.sale.date) })}</p>}
         </div>
       ),
-      sortValue: (r) => r.sale.date,
+      sortValue: (r) => r.sale.receiptNo,
     },
     {
       key: 'customer',
@@ -327,11 +341,11 @@ export default function Debts() {
         title: t('debts.title'),
         tables: [
           {
-            headers: [t('debts.sale'), t('common.date'), t('debts.customer'), t('common.branch'), t('debts.dueDate'), t('debts.total'), t('debts.paid'), t('debts.balance'), t('common.status')],
+            headers: [t('debts.sale'), t('debts.created'), t('debts.customer'), t('common.branch'), t('debts.dueDate'), t('debts.total'), t('debts.paid'), t('debts.balance'), t('common.status')],
             align: ['l', 'l', 'l', 'l', 'l', 'r', 'r', 'r', 'l'],
             rows: rows.map((r) => [
               r.sale.receiptNo,
-              fmtDate(r.sale.date),
+              fmtDate(r.sale.createdAt ?? r.sale.date),
               `${L.customer(r.sale.customerId)?.name ?? ''}${r.sale.creditNote ? ` · ${r.sale.creditNote}` : ''}`,
               L.branch(r.sale.branchId)?.name ?? '',
               r.sale.dueDate ? fmtDate(`${r.sale.dueDate}T12:00:00`) : '',

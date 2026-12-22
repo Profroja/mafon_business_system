@@ -151,6 +151,8 @@ export interface Sale {
   rejectedBy?: string | null
   /** paid so far towards a credit sale */
   paid?: number
+  /** when the sale (or debt) was first recorded */
+  createdAt?: string
 }
 
 /** Money a customer paid towards a credit sale, on any day, and where it went */

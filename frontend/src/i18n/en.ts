@@ -1257,6 +1257,8 @@ const en: Dict = {
     reload: 'Reload',
   },
   debts: {
+    created: 'Date Created',
+    goodsLeft: 'Goods left {{date}}',
     paidFor: 'Paid for Sale',
     allCustomers: 'All Customers',
     allSales: 'All Credit Sales',

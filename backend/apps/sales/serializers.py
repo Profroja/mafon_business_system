@@ -52,9 +52,9 @@ class SaleSerializer(serializers.ModelSerializer):
         model = Sale
         fields = [
             'id', 'receipt_no', 'date', 'customer_id', 'seller_id', 'branch_id', 'items', 'subtotal', 'discount', 'total', 'payment_method', 'reference', 'status', 'attachment_file', 'attachment_url',
-            'due_date', 'credit_note', 'acc_approved_by', 'acc_approved_at', 'gm_approved_by', 'gm_approved_at', 'reject_reason', 'rejected_by',
+            'due_date', 'credit_note', 'acc_approved_by', 'acc_approved_at', 'gm_approved_by', 'gm_approved_at', 'reject_reason', 'rejected_by', 'created_at',
         ]
-        read_only_fields = ['id', 'receipt_no', 'date', 'subtotal', 'total', 'acc_approved_at', 'gm_approved_at', 'reject_reason']
+        read_only_fields = ['id', 'receipt_no', 'date', 'subtotal', 'total', 'acc_approved_at', 'gm_approved_at', 'reject_reason', 'created_at']
 
     def get_attachment_url(self, obj):
         return obj.attachment.url if obj.attachment else None
