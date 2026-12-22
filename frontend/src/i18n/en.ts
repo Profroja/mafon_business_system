@@ -872,6 +872,10 @@ const en: Dict = {
     default: 'default',
   },
   closing: {
+    debtsToday: 'Debt Payments Received This Day',
+    debtCashNote: 'added to cash on hand',
+    notInShop: 'not in the shop',
+    debtsTotal: 'Total Debts Paid',
     reject: 'Reject',
     rejectConfirm: 'Reject and Send to General Manager',
     rejectHelp: 'Explain the problem you found in this closing and attach the evidence. It goes to the General Manager, who will close it.',

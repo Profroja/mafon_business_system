@@ -375,6 +375,7 @@ function CloseDayModal({
 }) {
   const { t } = useTranslation()
   const L = useLookups()
+  const sales = useData((s) => s.sales)
   const cash = Math.max(row.m.cashOnHand, 0)
   const [choice, setChoice] = useState<CashChoice>('safe')
   const [amount, setAmount] = useState('')
@@ -484,6 +485,62 @@ function CloseDayModal({
             </div>
           </dl>
         </div>
+
+        {row.m.debtPayments.length > 0 && (
+          <div className="rounded-xl border border-sky-200 bg-sky-50/40 p-4 text-sm">
+            <p className="mb-2 text-[12px] font-semibold tracking-wide text-slate-500 uppercase">{t('closing.debtsToday')}</p>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[460px] text-[13px]">
+                <thead>
+                  <tr className="text-left text-[11.5px] text-slate-500">
+                    <th className="py-1 pr-2 font-medium">{t('debts.customer')}</th>
+                    <th className="py-1 pr-2 font-medium">{t('debts.sale')}</th>
+                    <th className="py-1 pr-2 font-medium">{t('debts.where')}</th>
+                    <th className="py-1 text-right font-medium">{t('common.amount')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {row.m.debtPayments.map((d) => {
+                    const sale = sales.find((x) => x.id === d.saleId)
+                    return (
+                      <tr key={d.id} className="border-t border-sky-100">
+                        <td className="py-1.5 pr-2 text-slate-900">
+                          {L.customer(sale?.customerId ?? null)?.name ?? '—'}
+                          <span className="block text-[11.5px] text-slate-500">{d.code}</span>
+                        </td>
+                        <td className="py-1.5 pr-2 font-mono text-[12px] text-slate-700">{sale?.receiptNo ?? '—'}</td>
+                        <td className={cn('py-1.5 pr-2', d.method === 'cash' ? 'font-medium text-emerald-700' : 'text-slate-700')}>{t(`debts.method.${d.method}`)}</td>
+                        <td className="tabular py-1.5 text-right font-medium text-slate-900">{num(d.amount)}</td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <dl className="mt-2 space-y-1 border-t border-sky-200 pt-2">
+              {(
+                [
+                  ['cash', row.m.debtCash, t('closing.debtCashNote')],
+                  ['bank', row.m.debtBank, t('closing.notInShop')],
+                  ['mobile', row.m.debtMobile, t('closing.notInShop')],
+                ] as const
+              )
+                .filter((x) => x[1] > 0)
+                .map(([k, v, note]) => (
+                  <div key={k} className="flex justify-between gap-4">
+                    <dt className="text-slate-600">
+                      {t(`debts.method.${k}`)} <span className="text-[11.5px] text-slate-400">({note})</span>
+                    </dt>
+                    <dd className={cn('tabular font-medium', k === 'cash' ? 'text-emerald-700' : 'text-slate-900')}>{num(v)}</dd>
+                  </div>
+                ))}
+              <div className="flex justify-between gap-4 font-semibold">
+                <dt className="text-slate-900">{t('closing.debtsTotal')}</dt>
+                <dd className="tabular text-slate-900">{num(row.m.debtCash + row.m.debtBank + row.m.debtMobile)}</dd>
+              </div>
+            </dl>
+          </div>
+        )}
 
         {cash > 0 ? (
           <div className="space-y-4">

@@ -870,6 +870,10 @@ const sw = {
     default: 'kawaida',
   },
   closing: {
+    debtsToday: 'Malipo ya Madeni Yaliyopokelewa Siku Hii',
+    debtCashNote: 'yanaongezwa kwenye taslimu',
+    notInShop: 'hayako dukani',
+    debtsTotal: 'Jumla ya Madeni Yaliyolipwa',
     reject: 'Kataa',
     rejectConfirm: 'Kataa na Tuma kwa Meneja Mkuu',
     rejectHelp: 'Eleza tatizo ulilokuta kwenye hesabu hii na ambatisha ushahidi. Itatumwa kwa Meneja Mkuu ambaye ataifunga.',
