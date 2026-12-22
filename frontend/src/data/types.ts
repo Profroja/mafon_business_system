@@ -217,7 +217,7 @@ export interface DailyClosing {
   id: string
   branchId: string
   day: string // YYYY-MM-DD
-  status: 'submitted' | 'verified'
+  status: 'submitted' | 'verified' | 'rejected' | 'resolved'
   remarks: string
   /** Totals snapshotted by the server when the day was closed */
   total: number
@@ -234,6 +234,14 @@ export interface DailyClosing {
   submittedAt: string
   verifiedBy: string | null
   verifiedAt: string | null
+  /** Rejected by the accountant, with the reason and evidence; then settled by the General Manager */
+  rejectReason: string
+  rejectEvidenceUrl: string | null
+  rejectedBy: string | null
+  rejectedAt: string | null
+  resolveNote: string
+  resolvedBy: string | null
+  resolvedAt: string | null
 }
 
 /** Cash taken out of a branch safe: banked, or used for another purpose, with its receipt */

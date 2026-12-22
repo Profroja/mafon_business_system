@@ -58,6 +58,8 @@ class DailyClosing(BaseModel):
     class Status(models.TextChoices):
         SUBMITTED = 'submitted'
         VERIFIED = 'verified'
+        REJECTED = 'rejected'  # the accountant found a problem; waits for the General Manager
+        RESOLVED = 'resolved'  # the General Manager settled the problem and closed the matter
 
     branch = models.ForeignKey('org.Branch', on_delete=models.PROTECT, related_name='closings')
     day = models.DateField()
@@ -76,6 +78,15 @@ class DailyClosing(BaseModel):
     submitted_at = models.DateTimeField(auto_now_add=True)
     verified_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.PROTECT, related_name='+')
     verified_at = models.DateTimeField(null=True, blank=True)
+    # Rejected by the accountant, with the reason and the evidence
+    reject_reason = models.TextField(blank=True)
+    reject_evidence = models.FileField(upload_to='closing-evidence/', blank=True, null=True)
+    rejected_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.PROTECT, related_name='+')
+    rejected_at = models.DateTimeField(null=True, blank=True)
+    # Settled by the General Manager, with a note
+    resolve_note = models.TextField(blank=True)
+    resolved_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.PROTECT, related_name='+')
+    resolved_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ['-day']

@@ -5,7 +5,7 @@ import { isoDay } from './utils'
 
 export interface AppNotification {
   id: string
-  kind: 'out' | 'low' | 'transfer' | 'expense' | 'closing' | 'unclosed' | 'money'
+  kind: 'out' | 'low' | 'transfer' | 'expense' | 'closing' | 'unclosed' | 'money' | 'closingRejected'
   productId?: string
   branchId: string
   refId?: string
@@ -104,6 +104,20 @@ export function useNotifications(): AppNotification[] {
         })
       }
     }
+    if (user.role === 'admin') {
+      for (const c of closings) {
+        if (c.status !== 'rejected' || (scope && c.branchId !== scope)) continue
+        list.push({
+          id: `clr-${c.id}`,
+          kind: 'closingRejected',
+          branchId: c.branchId,
+          refId: c.id,
+          at: c.rejectedAt ?? c.submittedAt,
+          link: '/daily-closing',
+          params: { branch: bname(c.branchId), day: c.day, reason: c.rejectReason },
+        })
+      }
+    }
     if (abilities.verifyClosing(user.role) || user.role === 'auditor') {
       for (const c of closings) {
         if (c.status !== 'submitted' || (scope && c.branchId !== scope)) continue
@@ -124,7 +138,7 @@ export function useNotifications(): AppNotification[] {
         }
       }
     }
-    const rank = { unclosed: 0, money: 1, out: 2, closing: 3, transfer: 4, expense: 5, low: 6 }
+    const rank = { closingRejected: 0, unclosed: 0, money: 1, out: 2, closing: 3, transfer: 4, expense: 5, low: 6 }
     return list.sort((a, b) => rank[a.kind] - rank[b.kind] || b.at.localeCompare(a.at))
   }, [user, scope, stock, products, branches, transfers, expenses, settings, closings, money, sales])
 }

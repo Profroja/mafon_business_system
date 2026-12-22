@@ -184,7 +184,7 @@ export function Topbar({ onMenu, onLogout }: { onMenu: () => void; onLogout: () 
   )
 }
 
-const notifIcon = { out: PackageX, low: TriangleAlert, transfer: ArrowLeftRight, expense: Wallet, closing: BookCheck, unclosed: BookX, money: Landmark }
+const notifIcon = { out: PackageX, low: TriangleAlert, transfer: ArrowLeftRight, expense: Wallet, closing: BookCheck, unclosed: BookX, money: Landmark, closingRejected: BookX }
 const notifTint = {
   out: 'bg-red-50 text-red-600',
   low: 'bg-amber-50 text-amber-600',
@@ -193,6 +193,7 @@ const notifTint = {
   closing: 'bg-emerald-50 text-emerald-600',
   unclosed: 'bg-red-50 text-red-600',
   money: 'bg-indigo-50 text-indigo-600',
+  closingRejected: 'bg-red-50 text-red-600',
 }
 
 function NotificationBell({ open, onToggle, onClose }: { open: boolean; onToggle: () => void; onClose: () => void }) {

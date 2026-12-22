@@ -126,6 +126,8 @@ interface DataState {
   submitClosing: (c: { branchId: string; day: string; remarks: string; deposited?: number; depositReference?: string; depositSlipFile?: string | null }) => Promise<void>
   addRemittance: (r: Omit<Remittance, 'id' | 'recordedBy' | 'receiptUrl'> & { receiptFile: string }) => Promise<void>
   verifyClosing: (id: string) => Promise<void>
+  rejectClosing: (id: string, reason: string, evidenceFile: string | null) => Promise<void>
+  resolveClosing: (id: string, note: string) => Promise<void>
   addCount: (c: { branchId: string; lines: { productId: string; counted: number }[] }) => Promise<void>
   /** Add Quantity: more of an existing product arrived at a store */
   addStock: (a: { productId: string; branchId: string; qty: number; note?: string }) => Promise<void>
@@ -298,6 +300,14 @@ export const useData = create<DataState>((set, getState) => ({
   addRemittance: async (r) => {
     const full = await post<Remittance>('/remittances', r)
     set((s) => ({ remittances: upsert(s.remittances, full) }))
+  },
+  rejectClosing: async (id, reason, evidenceFile) => {
+    const full = await post<DailyClosing>(`/closings/${id}/reject`, { reason, evidenceFile })
+    set((s) => ({ closings: upsert(s.closings, full) }))
+  },
+  resolveClosing: async (id, note) => {
+    const full = await post<DailyClosing>(`/closings/${id}/resolve`, { note })
+    set((s) => ({ closings: upsert(s.closings, full) }))
   },
   verifyClosing: async (id) => {
     const full = await post<DailyClosing>(`/closings/${id}/verify`)

@@ -110,6 +110,27 @@ class PermissionTests(Base):
         r = self.client_for(self.sales1).post('/api/expenses', {'paidFrom': 'takings', 'date': now, 'purpose': 'Fuel', 'amount': 5000, 'branchId': str(self.b1.pk)}, format='json')
         self.assertEqual(r.json()['status'], 'pending')
 
+    def test_accountant_rejects_closing_and_gm_settles_it(self):
+        day = timezone.localdate().isoformat()
+        cid = self.client_for(self.mgr1).post('/api/closings', {'branchId': str(self.b1.pk), 'day': day}, format='json').json()['id']
+        acc, gm = self.client_for(self.acc), self.client_for(self.admin)
+        png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+        # only the accountant rejects, and must give a reason
+        self.assertEqual(self.client_for(self.mgr1).post(f'/api/closings/{cid}/reject', {'reason': 'Pesa pungufu'}, format='json').status_code, 403)
+        self.assertEqual(acc.post(f'/api/closings/{cid}/reject', {'reason': ' '}, format='json').status_code, 400)
+        r = acc.post(f'/api/closings/{cid}/reject', {'reason': 'Slip ya benki haionyeshi kiasi', 'evidenceFile': png}, format='json')
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(r.json()['status'], 'rejected')
+        self.assertTrue(r.json()['rejectEvidenceUrl'])
+        # it can no longer be confirmed; only the General Manager settles it, with a note
+        self.assertEqual(acc.post(f'/api/closings/{cid}/verify').status_code, 400)
+        self.assertEqual(acc.post(f'/api/closings/{cid}/resolve', {'note': 'Nimeongea na tawi'}, format='json').status_code, 403)
+        self.assertEqual(gm.post(f'/api/closings/{cid}/resolve', {'note': ''}, format='json').status_code, 400)
+        r = gm.post(f'/api/closings/{cid}/resolve', {'note': 'Tawi limeleta slip sahihi'}, format='json')
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual((r.json()['status'], r.json()['resolveNote']), ('resolved', 'Tawi limeleta slip sahihi'))
+        self.assertEqual(gm.post(f'/api/closings/{cid}/resolve', {'note': 'tena tena'}, format='json').status_code, 400)
+
     def test_general_manager_only_oversees(self):
         g = self.client_for(self.admin)
         r = g.post('/api/sales', {'items': [{'productId': str(self.prod.pk), 'qty': 1, 'price': 28000}], 'branchId': str(self.b1.pk), 'paymentMethod': 'cash', 'status': 'completed'}, format='json')

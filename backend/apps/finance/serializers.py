@@ -101,6 +101,9 @@ class DailyClosingSerializer(serializers.ModelSerializer):
     deposit_slip_file = Base64FileField(source='deposit_slip', write_only=True)
     deposit_slip_url = serializers.SerializerMethodField()
     kept_in_safe = serializers.IntegerField(read_only=True)
+    rejected_by = serializers.UUIDField(source='rejected_by_id', read_only=True, allow_null=True)
+    resolved_by = serializers.UUIDField(source='resolved_by_id', read_only=True, allow_null=True)
+    reject_evidence_url = serializers.SerializerMethodField()
 
     class Meta:
         model = DailyClosing
@@ -108,11 +111,15 @@ class DailyClosingSerializer(serializers.ModelSerializer):
             'id', 'branch_id', 'day', 'status', 'remarks', 'total', 'expense_total', 'bank', 'lipa_namba', 'cash_on_hand',
             'deposited', 'deposit_reference', 'deposit_slip_file', 'deposit_slip_url', 'kept_in_safe',
             'submitted_by', 'submitted_at', 'verified_by', 'verified_at',
+            'reject_reason', 'reject_evidence_url', 'rejected_by', 'rejected_at', 'resolve_note', 'resolved_by', 'resolved_at',
         ]
-        read_only_fields = ['id', 'status', 'total', 'expense_total', 'bank', 'lipa_namba', 'cash_on_hand', 'submitted_at', 'verified_at']
+        read_only_fields = ['id', 'status', 'reject_reason', 'rejected_at', 'resolve_note', 'resolved_at', 'total', 'expense_total', 'bank', 'lipa_namba', 'cash_on_hand', 'submitted_at', 'verified_at']
 
     def get_deposit_slip_url(self, obj):
         return obj.deposit_slip.url if obj.deposit_slip else None
+
+    def get_reject_evidence_url(self, obj):
+        return obj.reject_evidence.url if obj.reject_evidence else None
 
     def validate(self, attrs):
         if attrs['day'] > local_day():
@@ -152,6 +159,45 @@ def verify_closing(closing: DailyClosing, user) -> DailyClosing:
     closing.verified_at = timezone.now()
     closing.save(update_fields=['status', 'verified_by', 'verified_at', 'updated_at'])
     return closing
+
+
+def reject_closing(closing: DailyClosing, user, reason: str, evidence=None) -> DailyClosing:
+    """The accountant rejects a closed day, giving the reason and evidence; it goes to the General Manager."""
+    if not can_verify_closing(user):
+        raise BusinessError('You cannot review closings.', code='forbidden', status_code=403)
+    if closing.status != DailyClosing.Status.SUBMITTED:
+        raise BusinessError('This closing has already been reviewed.', code='stale')
+    if len((reason or '').strip()) < 5:
+        raise serializers.ValidationError({'reason': 'Write the reason for rejecting.'})
+    closing.status = DailyClosing.Status.REJECTED
+    closing.reject_reason = reason.strip()
+    if evidence:
+        closing.reject_evidence = evidence
+    closing.rejected_by = user
+    closing.rejected_at = timezone.now()
+    closing.save()
+    return closing
+
+
+def resolve_closing(closing: DailyClosing, user, note: str) -> DailyClosing:
+    """The General Manager settles a rejected closing with a note, which closes the matter."""
+    if user.role != 'admin':
+        raise BusinessError('Only the General Manager can close a rejected day.', code='forbidden', status_code=403)
+    if closing.status != DailyClosing.Status.REJECTED:
+        raise BusinessError('This closing is not waiting for the General Manager.', code='stale')
+    if len((note or '').strip()) < 5:
+        raise serializers.ValidationError({'note': 'Write how the problem was settled.'})
+    closing.status = DailyClosing.Status.RESOLVED
+    closing.resolve_note = note.strip()
+    closing.resolved_by = user
+    closing.resolved_at = timezone.now()
+    closing.save()
+    return closing
+
+
+class RejectClosingSerializer(serializers.Serializer):
+    reason = serializers.CharField()
+    evidence_file = Base64FileField(required=False, allow_null=True)
 
 
 class RemittanceSerializer(serializers.ModelSerializer):

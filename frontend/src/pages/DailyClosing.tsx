@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SnTd, SnTh, TwoLine } from '@/components/ui/DataTable'
-import { BadgeCheck, ClipboardCheck, Eye, Landmark, Send, Split, Vault } from 'lucide-react'
+import { BadgeCheck, ClipboardCheck, Eye, Gavel, Landmark, Send, Split, Vault, XCircle } from 'lucide-react'
 import { toast } from '@/lib/alert'
 import { AmountInput, Badge, Button, Card, CardHeader, Field, Input, PageHeader, type Tone } from '@/components/ui/primitives'
 import { Modal } from '@/components/ui/overlays'
@@ -21,8 +21,8 @@ import type { ReportDoc } from '@/lib/report'
 import { cn, fmtDate, fmtDateTime, isoDay, num, tzs } from '@/lib/utils'
 
 // 'quiet': a past day with no sales and no expenses — nothing to close
-type State = 'open' | 'submitted' | 'verified' | 'quiet'
-const stateTone: Record<State, Tone> = { open: 'orange', submitted: 'blue', verified: 'green', quiet: 'neutral' }
+type State = 'open' | 'submitted' | 'verified' | 'rejected' | 'resolved' | 'quiet'
+const stateTone: Record<State, Tone> = { open: 'orange', submitted: 'blue', verified: 'green', rejected: 'red', resolved: 'violet', quiet: 'neutral' }
 
 function shiftDay(day: string, n: number) {
   const d = new Date(`${day}T12:00:00`)
@@ -45,8 +45,10 @@ export default function DailyClosing({ embedded = false, range }: { embedded?: b
   const closings = useData((s) => s.closings)
   const submitClosing = useData((s) => s.submitClosing)
   const verifyClosing = useData((s) => s.verifyClosing)
+  const rejectClosing = useData((s) => s.rejectClosing)
+  const resolveClosing = useData((s) => s.resolveClosing)
 
-  const [pending, setPending] = useState<{ row: Row; action: 'submit' | 'verify' | 'view' } | null>(null)
+  const [pending, setPending] = useState<{ row: Row; action: 'submit' | 'verify' | 'view' | 'resolve' } | null>(null)
   const [slipBtn, slipViewer] = useReceiptViewer()
   const canSubmit = abilities.submitClosing(user.role)
   const canVerify = abilities.verifyClosing(user.role)
@@ -278,7 +280,11 @@ export default function DailyClosing({ embedded = false, range }: { embedded?: b
                             {t('closing.submit')}
                           </Button>
                         )}
-                        {canVerify && st === 'submitted' ? (
+                        {user.role === 'admin' && st === 'rejected' ? (
+                          <Button size="sm" variant="danger" icon={Gavel} onClick={() => setPending({ row: r, action: 'resolve' })}>
+                            {t('closing.settle')}
+                          </Button>
+                        ) : canVerify && st === 'submitted' ? (
                           <Button size="sm" variant="success" icon={BadgeCheck} title={t('closing.verify')} aria-label={t('closing.verify')} onClick={() => setPending({ row: r, action: 'verify' })}>
                             <span className="hidden 2xl:inline">{t('closing.verifyShort')}</span>
                           </Button>
@@ -308,9 +314,23 @@ export default function DailyClosing({ embedded = false, range }: { embedded?: b
             await verifyClosing(pending.row.c!.id)
             toast.success(t('closing.verified'))
           }}
+          onReject={async (reason, evidence) => {
+            await rejectClosing(pending.row.c!.id, reason, evidence)
+            toast.success(t('closing.rejectedToast'))
+          }}
         />
       )}
       {pending?.action === 'view' && <ReviewModal row={pending.row} onClose={() => setPending(null)} />}
+      {pending?.action === 'resolve' && (
+        <ReviewModal
+          row={pending.row}
+          onClose={() => setPending(null)}
+          onResolve={async (note) => {
+            await resolveClosing(pending.row.c!.id, note)
+            toast.success(t('closing.resolvedToast'))
+          }}
+        />
+      )}
       {slipViewer}
 
       {pending?.action === 'submit' && (
@@ -517,7 +537,21 @@ function CloseDayModal({
 }
 
 /** The accountant's review: everything that happened to the day's money, down to the cash that should be in hand. */
-function ReviewModal({ row, onClose, onConfirm }: { row: Row; onClose: () => void; onConfirm?: () => Promise<void> }) {
+function ReviewModal({
+  row,
+  onClose,
+  onConfirm,
+  onReject,
+  onResolve,
+}: {
+  row: Row
+  onClose: () => void
+  onConfirm?: () => Promise<void>
+  /** accountant: reject with a reason and evidence */
+  onReject?: (reason: string, evidence: string | null) => Promise<void>
+  /** General Manager: settle a rejected day with a note */
+  onResolve?: (note: string) => Promise<void>
+}) {
   const { t } = useTranslation()
   const L = useLookups()
   const [busy, setBusy] = useState(false)
@@ -533,6 +567,24 @@ function ReviewModal({ row, onClose, onConfirm }: { row: Row; onClose: () => voi
   ]
   const th = 'px-3 py-2 text-left text-[12px] font-semibold text-slate-700'
   const [receiptBtn, receiptViewer] = useReceiptViewer()
+
+  const [mode, setMode] = useState<'review' | 'reject'>(onResolve ? 'reject' : 'review')
+  const [text, setText] = useState('')
+  const [evidence, setEvidence] = useState<Attachment | null>(null)
+  const [textError, setTextError] = useState('')
+  const decide = async () => {
+    if (text.trim().length < 5) return setTextError(t(onResolve ? 'closing.noteRequired' : 'closing.reasonRequired'))
+    setBusy(true)
+    try {
+      if (onResolve) await onResolve(text.trim())
+      else await onReject?.(text.trim(), evidence?.url ?? null)
+      onClose()
+    } catch (e) {
+      toastError(e)
+    } finally {
+      setBusy(false)
+    }
+  }
 
   const confirm = async () => {
     setBusy(true)
@@ -554,16 +606,32 @@ function ReviewModal({ row, onClose, onConfirm }: { row: Row; onClose: () => voi
       title={t('closing.reviewTitle', { branch: L.branch(row.b)?.name, day: fmtDate(`${row.day}T12:00:00`, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) })}
       subtitle={t('closing.submittedBy', { name: L.user(c.submittedBy)?.name, time: fmtDateTime(c.submittedAt) })}
       footer={
-        <>
-          <Button variant="secondary" onClick={onClose} disabled={busy}>
-            {onConfirm ? t('common.cancel') : t('common.close')}
-          </Button>
-          {onConfirm && (
-            <Button variant="success" icon={BadgeCheck} loading={busy} onClick={confirm}>
-              {t('closing.verify')}
+        mode === 'reject' && (onReject || onResolve) ? (
+          <>
+            <Button variant="secondary" onClick={onResolve ? onClose : () => setMode('review')} disabled={busy}>
+              {t(onResolve ? 'common.cancel' : 'closing.back')}
             </Button>
-          )}
-        </>
+            <Button variant={onResolve ? 'primary' : 'danger'} icon={onResolve ? Gavel : XCircle} loading={busy} onClick={decide}>
+              {t(onResolve ? 'closing.settleConfirm' : 'closing.rejectConfirm')}
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button variant="secondary" onClick={onClose} disabled={busy}>
+              {onConfirm ? t('common.cancel') : t('common.close')}
+            </Button>
+            {onReject && (
+              <Button variant="danger" icon={XCircle} onClick={() => setMode('reject')} disabled={busy}>
+                {t('closing.reject')}
+              </Button>
+            )}
+            {onConfirm && (
+              <Button variant="success" icon={BadgeCheck} loading={busy} onClick={confirm}>
+                {t('closing.verify')}
+              </Button>
+            )}
+          </>
+        )
       }
     >
       <div className="space-y-6">
@@ -724,6 +792,41 @@ function ReviewModal({ row, onClose, onConfirm }: { row: Row; onClose: () => voi
           {c.depositSlipUrl && <AttachmentLink url={c.depositSlipUrl} label={t('closing.viewSlip')} className="mt-3" />}
         </section>
       </div>
+      {c.rejectReason && (
+        <section className="mt-4 rounded-xl border border-red-200 bg-red-50/60 p-4 text-sm">
+          <h3 className="font-semibold text-red-800">{t('closing.rejectedBy', { name: L.user(c.rejectedBy ?? '')?.name ?? '', time: c.rejectedAt ? fmtDateTime(c.rejectedAt) : '' })}</h3>
+          <p className="mt-1 whitespace-pre-line text-red-900">{c.rejectReason}</p>
+          {c.rejectEvidenceUrl && <AttachmentLink url={c.rejectEvidenceUrl} label={t('closing.viewEvidence')} className="mt-2" />}
+        </section>
+      )}
+      {c.resolveNote && (
+        <section className="mt-3 rounded-xl border border-violet-200 bg-violet-50/60 p-4 text-sm">
+          <h3 className="font-semibold text-violet-800">{t('closing.resolvedBy', { name: L.user(c.resolvedBy ?? '')?.name ?? '', time: c.resolvedAt ? fmtDateTime(c.resolvedAt) : '' })}</h3>
+          <p className="mt-1 whitespace-pre-line text-violet-900">{c.resolveNote}</p>
+        </section>
+      )}
+      {mode === 'reject' && (onReject || onResolve) && (
+        <section className="mt-4 space-y-3 rounded-xl border-2 border-dashed border-slate-300 p-4">
+          <p className="text-sm text-slate-600">{t(onResolve ? 'closing.settleHelp' : 'closing.rejectHelp')}</p>
+          <Field label={t(onResolve ? 'closing.settleNote' : 'closing.rejectReason')} required error={textError}>
+            <textarea
+              value={text}
+              autoFocus
+              onChange={(e) => {
+                setText(e.target.value)
+                setTextError('')
+              }}
+              rows={3}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-navy-500 focus:outline-none"
+            />
+          </Field>
+          {onReject && (
+            <Field label={t('closing.evidence')} hint={t('closing.evidenceHint')}>
+              <AttachmentPicker value={evidence} onChange={setEvidence} />
+            </Field>
+          )}
+        </section>
+      )}
       {receiptViewer}
     </Modal>
   )

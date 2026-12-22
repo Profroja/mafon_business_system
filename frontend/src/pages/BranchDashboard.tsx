@@ -217,9 +217,9 @@ export default function BranchDashboard() {
   )
 }
 
-function BooksBadge({ state }: { state: 'open' | 'submitted' | 'verified' }) {
+function BooksBadge({ state }: { state: 'open' | 'submitted' | 'verified' | 'rejected' | 'resolved' }) {
   const { t } = useTranslation()
-  const tone = state === 'verified' ? 'green' : state === 'submitted' ? 'navy' : 'orange'
+  const tone = state === 'verified' ? 'green' : state === 'submitted' ? 'navy' : state === 'rejected' ? 'red' : state === 'resolved' ? 'violet' : 'orange'
   return <Badge tone={tone}>{t(`closing.state.${state}`)}</Badge>
 }
 

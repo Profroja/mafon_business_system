@@ -117,6 +117,29 @@ class DailyClosingViewSet(CreateListRetrieve, ScopedViewSet):
         closing = verify_closing(self.get_object(), request.user)
         return Response(DailyClosingSerializer(closing, context=self.get_serializer_context()).data)
 
+    def get_permissions(self):
+        if self.action in ('reject', 'resolve'):
+            from rest_framework.permissions import IsAuthenticated
+
+            return [IsAuthenticated()]
+        return super().get_permissions()
+
+    @action(detail=True, methods=['post'])
+    def reject(self, request, pk=None):
+        from .serializers import RejectClosingSerializer, reject_closing
+
+        s = RejectClosingSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        closing = reject_closing(self.get_object(), request.user, s.validated_data['reason'], s.validated_data.get('evidence_file'))
+        return Response(DailyClosingSerializer(closing, context=self.get_serializer_context()).data)
+
+    @action(detail=True, methods=['post'])
+    def resolve(self, request, pk=None):
+        from .serializers import resolve_closing
+
+        closing = resolve_closing(self.get_object(), request.user, request.data.get('note', ''))
+        return Response(DailyClosingSerializer(closing, context=self.get_serializer_context()).data)
+
 
 class RemittanceViewSet(CreateListRetrieve, ScopedViewSet):
     queryset = Remittance.objects.all()
