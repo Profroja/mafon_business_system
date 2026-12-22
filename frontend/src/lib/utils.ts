@@ -20,7 +20,7 @@ export function tzsCompact(amount: number) {
 
 export function compact(n: number) {
   const abs = Math.abs(n)
-  const fmt = (v: number, s: string) => `${(v).toFixed(v >= 100 ? 0 : 1).replace(/\.0$/, '')}${s}`
+  const fmt = (v: number, s: string) => `${v.toFixed(v >= 100 ? 0 : 1).replace(/\.0$/, '')}${s}`
   if (abs >= 1e9) return fmt(n / 1e9, 'B')
   if (abs >= 1e6) return fmt(n / 1e6, 'M')
   if (abs >= 1e4) return fmt(n / 1e3, 'K')

@@ -84,17 +84,17 @@ export function useScopeBranch(): string | null {
 }
 
 // Must match backend/apps/common/access.py
-export const ALL_PAGES: NavKey[] = ['dashboard', 'pos', 'sales', 'dailySales', 'closing', 'cashflow', 'inventory', 'transfers', 'expenses', 'moneyTx', 'ledger', 'customers', 'branches', 'reports', 'users', 'settings']
+export const ALL_PAGES: NavKey[] = ['dashboard', 'pos', 'sales', 'dailySales', 'closing', 'cashflow', 'inventory', 'transfers', 'expenses', 'moneyTx', 'debts', 'ledger', 'customers', 'branches', 'reports', 'users', 'settings']
 
 /** The General Manager oversees: every page except the POS */
 const ADMIN_PAGES: NavKey[] = ALL_PAGES.filter((p) => p !== 'pos')
 
 export const roleAccess: Record<Role, NavKey[]> = {
   admin: ADMIN_PAGES,
-  accountant: ['dashboard', 'sales', 'dailySales', 'closing', 'cashflow', 'inventory', 'transfers', 'expenses', 'moneyTx', 'ledger', 'customers', 'branches', 'reports'],
-  auditor: ['dashboard', 'sales', 'dailySales', 'closing', 'cashflow', 'inventory', 'transfers', 'expenses', 'moneyTx', 'ledger', 'customers', 'branches', 'reports'],
-  branch_manager: ['dashboard', 'pos', 'sales', 'dailySales', 'closing', 'cashflow', 'inventory', 'transfers', 'expenses', 'moneyTx', 'ledger', 'customers', 'reports'],
-  sales: ['dashboard', 'pos', 'sales', 'closing', 'inventory', 'expenses', 'customers'],
+  accountant: ['dashboard', 'sales', 'dailySales', 'closing', 'cashflow', 'inventory', 'transfers', 'expenses', 'moneyTx', 'debts', 'ledger', 'customers', 'branches', 'reports'],
+  auditor: ['dashboard', 'sales', 'dailySales', 'closing', 'cashflow', 'inventory', 'transfers', 'expenses', 'moneyTx', 'debts', 'ledger', 'customers', 'branches', 'reports'],
+  branch_manager: ['dashboard', 'pos', 'sales', 'dailySales', 'closing', 'cashflow', 'inventory', 'transfers', 'expenses', 'moneyTx', 'debts', 'ledger', 'customers', 'reports'],
+  sales: ['dashboard', 'pos', 'sales', 'closing', 'inventory', 'expenses', 'debts', 'customers'],
   storekeeper: ['dashboard', 'inventory', 'transfers'],
 }
 

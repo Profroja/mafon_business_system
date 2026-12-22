@@ -1,4 +1,5 @@
-import type { DailyClosing, Expense, MoneyTransaction, Remittance, Sale } from '@/data/types'
+import type { DailyClosing, DebtPayment, Expense, MoneyTransaction, Remittance, Sale } from '@/data/types'
+import { useData } from '@/store/data'
 import { isoDay } from './utils'
 
 /**
@@ -13,6 +14,15 @@ export interface DayMoney {
   cash: number
   bank: number
   lipaNamba: number
+  /** sold on credit (debt): counted in the total, but no money came in */
+  credit: number
+  /** debt paid by customers in this period: cash at the shop joins the cash on hand */
+  debtCash: number
+  debtBank: number
+  debtMobile: number
+  /** all debt payments in the period, whatever the method */
+  debtPaid: number
+  debtPayments: DebtPayment[]
   /** every approved expense of the day, whatever it was paid from */
   expenses: Expense[]
   /** expenses paid out of the day's cash (these lower the cash on hand) */
@@ -28,7 +38,7 @@ export function dayMoney(sales: Sale[], expenses: Expense[], day: string, branch
 }
 
 /** The same split, added up over several days (from and to are inclusive yyyy-mm-dd) */
-export function rangeMoney(sales: Sale[], expenses: Expense[], from: string, to: string, branchId: string | null): DayMoney {
+export function rangeMoney(sales: Sale[], expenses: Expense[], from: string, to: string, branchId: string | null, debts: DebtPayment[] = useData.getState().debts): DayMoney {
   const day = from
   const within = (iso: string) => {
     const d = isoDay(new Date(iso))
@@ -40,7 +50,11 @@ export function rangeMoney(sales: Sale[], expenses: Expense[], from: string, to:
   const total = by(() => true)
   const bank = by((s) => s.paymentMethod === 'bank')
   const lipaNamba = by((s) => s.paymentMethod === 'mpesa' || s.paymentMethod === 'tigopesa' || s.paymentMethod === 'airtel')
-  const cash = total - bank - lipaNamba
+  const credit = by((s) => s.paymentMethod === 'credit')
+  const cash = total - bank - lipaNamba - credit
+  const dayDebts = debts.filter((d) => within(d.date) && (!branchId || d.branchId === branchId))
+  const paidBy = (m: DebtPayment['method']) => dayDebts.filter((d) => d.method === m).reduce((a, d) => a + d.amount, 0)
+  const debtCash = paidBy('cash')
   // only expenses paid out of the day's cash lower the cash on hand; those paid from the safe lower the safe
   const expenseTotal = dayExp.filter((e) => e.paidFrom !== 'safe').reduce((a, e) => a + e.amount, 0)
   const safeExpenseTotal = dayExp.filter((e) => e.paidFrom === 'safe').reduce((a, e) => a + e.amount, 0)
@@ -50,10 +64,16 @@ export function rangeMoney(sales: Sale[], expenses: Expense[], from: string, to:
     cash,
     bank,
     lipaNamba,
+    credit,
+    debtCash,
+    debtBank: paidBy('bank'),
+    debtMobile: paidBy('mobile'),
+    debtPaid: dayDebts.reduce((a, d) => a + d.amount, 0),
+    debtPayments: dayDebts,
     expenses: dayExp,
     expenseTotal,
     safeExpenseTotal,
-    cashOnHand: total - expenseTotal - bank - lipaNamba,
+    cashOnHand: total - credit - expenseTotal - bank - lipaNamba + debtCash,
     sales: daySales,
   }
 }
@@ -90,9 +110,12 @@ export function sumMoney(days: DayMoney[]) {
       safeExpenseTotal: a.safeExpenseTotal + d.safeExpenseTotal,
       bank: a.bank + d.bank,
       lipaNamba: a.lipaNamba + d.lipaNamba,
+      credit: a.credit + d.credit,
+      debtCash: a.debtCash + d.debtCash,
+      debtPaid: a.debtPaid + d.debtCash + d.debtBank + d.debtMobile,
       cashOnHand: a.cashOnHand + d.cashOnHand,
     }),
-    { total: 0, expenseTotal: 0, safeExpenseTotal: 0, bank: 0, lipaNamba: 0, cashOnHand: 0 },
+    { total: 0, expenseTotal: 0, safeExpenseTotal: 0, bank: 0, lipaNamba: 0, credit: 0, debtCash: 0, debtPaid: 0, cashOnHand: 0 },
   )
 }
 

@@ -121,13 +121,15 @@ export default function DailyClosing({ embedded = false, range }: { embedded?: b
                 t('closing.totalRemaining'),
                 t('cashflow.bank'),
                 t('cashflow.lipaNamba'),
+                t('money2.credit'),
+                t('money2.debtCash'),
                 t('closing.cashOnHand'),
                 t('closing.keptInSafe'),
                 t('closing.deposited'),
                 t('common.status'),
                 t('report.closedBy'),
               ],
-              align: ['l', ...(showBranch ? ['l' as const] : []), 'r', 'r', 'r', 'r', 'r', 'r', 'r', 'r', 'l', 'l'],
+              align: ['l', ...(showBranch ? ['l' as const] : []), 'r', 'r', 'r', 'r', 'r', 'r', 'r', 'r', 'r', 'r', 'l', 'l'],
               rows: rows.map((r) => {
                 const st: State = r.c?.status ?? (r.quiet ? 'quiet' : 'open')
                 const by = r.c ? [L.user(r.c.submittedBy)?.name, r.c.verifiedBy && L.user(r.c.verifiedBy)?.name].filter(Boolean).join(' / ') : '—'
@@ -139,6 +141,8 @@ export default function DailyClosing({ embedded = false, range }: { embedded?: b
                   r.m.total - r.m.expenseTotal,
                   r.m.bank,
                   r.m.lipaNamba,
+                  r.m.credit,
+                  r.m.debtCash,
                   r.m.cashOnHand < 0 ? { v: r.m.cashOnHand, tone: 'red' as const } : r.m.cashOnHand,
                   r.c ? r.c.keptInSafe : r.quiet ? '—' : t('closing.awaitClose'),
                   r.c ? (r.c.depositReference ? `${num(r.c.deposited)} · ${r.c.depositReference}` : r.c.deposited) : r.quiet ? '—' : t('closing.awaitClose'),
@@ -154,6 +158,8 @@ export default function DailyClosing({ embedded = false, range }: { embedded?: b
                 tot.total - tot.expenseTotal,
                 tot.bank,
                 tot.lipaNamba,
+                tot.credit,
+                tot.debtCash,
                 tot.cashOnHand,
                 rows.reduce((a, r) => a + (r.c?.keptInSafe ?? 0), 0),
                 rows.reduce((a, r) => a + (r.c?.deposited ?? 0), 0),
@@ -210,6 +216,12 @@ export default function DailyClosing({ embedded = false, range }: { embedded?: b
                   <TwoLine text={t('cashflow.lipaNamba')} />
                 </th>
                 <th className="px-3 py-2.5 text-right">
+                  <TwoLine text={t('money2.credit')} />
+                </th>
+                <th className="px-3 py-2.5 text-right">
+                  <TwoLine text={t('money2.debtCash')} />
+                </th>
+                <th className="px-3 py-2.5 text-right">
                   <TwoLine text={t('closing.cashOnHand')} />
                 </th>
                 <th className="px-3 py-2.5 text-right">
@@ -225,7 +237,7 @@ export default function DailyClosing({ embedded = false, range }: { embedded?: b
             <tbody className="divide-y divide-slate-100">
               {rows.length === 0 && (
                 <tr>
-                  <td colSpan={12} className="px-5 py-8 text-center text-slate-500">
+                  <td colSpan={14} className="px-5 py-8 text-center text-slate-500">
                     {t('closing.noDays')}
                   </td>
                 </tr>
@@ -246,6 +258,8 @@ export default function DailyClosing({ embedded = false, range }: { embedded?: b
                     <td className="tabular px-3 py-2.5 text-right text-red-600">{r.m.expenseTotal ? `−${num(r.m.expenseTotal)}` : '—'}</td>
                     <td className="tabular px-3 py-2.5 text-right text-slate-600">{num(r.m.bank)}</td>
                     <td className="tabular px-3 py-2.5 text-right text-slate-600">{num(r.m.lipaNamba)}</td>
+                    <td className="tabular px-3 py-2.5 text-right text-amber-700">{r.m.credit ? num(r.m.credit) : '—'}</td>
+                    <td className="tabular px-3 py-2.5 text-right text-emerald-700">{r.m.debtCash ? `+${num(r.m.debtCash)}` : '—'}</td>
                     <td className="tabular px-3 py-2.5 text-right font-semibold whitespace-nowrap text-slate-900">{num(r.m.cashOnHand)}</td>
                     <td className="tabular px-3 py-2.5 text-right whitespace-nowrap">
                       {r.c ? (
@@ -437,6 +451,12 @@ function CloseDayModal({
                 <dd className="tabular">{num(x.v)}</dd>
               </div>
             ))}
+            {row.m.credit > 0 && (
+              <div className="flex justify-between gap-4">
+                <dt className="text-amber-700">{t('money2.credit')}</dt>
+                <dd className="tabular font-medium text-amber-700">{num(row.m.credit)}</dd>
+              </div>
+            )}
             <div className="mt-2 flex justify-between gap-4 border-t border-line pt-2.5 font-semibold">
               <dt className="text-slate-900">{t('closing.totalSales')}</dt>
               <dd className="tabular text-slate-900">{num(row.m.total)}</dd>
@@ -452,6 +472,12 @@ function CloseDayModal({
               <dt className="text-slate-600">{t('nav.expenses')}</dt>
               <dd className="tabular font-medium text-red-600">{row.m.expenseTotal ? `−${num(row.m.expenseTotal)}` : '—'}</dd>
             </div>
+            {row.m.debtCash > 0 && (
+              <div className="flex justify-between gap-4">
+                <dt className="text-slate-600">{t('money2.debtCash')}</dt>
+                <dd className="tabular font-medium text-emerald-700">+{num(row.m.debtCash)}</dd>
+              </div>
+            )}
             <div className="mt-auto flex justify-between gap-4 border-t border-emerald-200 pt-2.5 text-base font-semibold">
               <dt className="text-slate-900">= {t('closing.cashOnHand')}</dt>
               <dd className={cn('tabular whitespace-nowrap', row.m.cashOnHand < 0 ? 'text-red-600' : 'text-emerald-700')}>{tzs(row.m.cashOnHand)}</dd>
@@ -559,11 +585,12 @@ function ReviewModal({
   const lines = row.m.sales.flatMap((s) => s.items.map((it) => ({ s, it })))
   const discount = row.m.sales.reduce((a, s) => a + s.discount, 0)
   // Figures saved when the branch closed the day. What remains after expenses is held as cash, in the bank and on Lipa Namba.
-  const remaining = c.total - c.expenseTotal
+  const remaining = c.total - c.expenseTotal + (c.debtCash ?? 0)
   const held = [
     { label: t('closing.cashInHand'), v: c.cashOnHand },
     { label: t('cashflow.bank'), v: c.bank },
     { label: t('cashflow.lipaNamba'), v: c.lipaNamba },
+    ...(c.credit ? [{ label: t('money2.credit'), v: c.credit }] : []),
   ]
   const th = 'px-3 py-2 text-left text-[12px] font-semibold text-slate-700'
   const [receiptBtn, receiptViewer] = useReceiptViewer()
@@ -759,6 +786,15 @@ function ReviewModal({
               </dt>
               <dd className="tabular font-medium text-red-600">{num(c.expenseTotal)}</dd>
             </div>
+            {c.debtCash > 0 && (
+              <div className="flex justify-between gap-4">
+                <dt className="text-slate-600">
+                  <span className="mr-1 text-slate-400">+</span>
+                  {t('money2.debtCash')}
+                </dt>
+                <dd className="tabular font-medium text-emerald-700">{num(c.debtCash)}</dd>
+              </div>
+            )}
             <div className="mt-2 flex justify-between gap-4 border-t border-line pt-2.5 text-base font-semibold">
               <dt className="text-slate-900">= {t('closing.totalRemaining')}</dt>
               <dd className="tabular text-emerald-700">{tzs(remaining)}</dd>

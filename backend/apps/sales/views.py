@@ -7,7 +7,8 @@ from apps.common.access import can_write
 from apps.common.viewsets import CreateListRetrieve, ScopedViewSet
 
 from .models import Customer, Sale
-from .serializers import CustomerSerializer, SaleEditSerializer, SaleSerializer, change_sale_status, delete_sale, edit_sale
+from .models import DebtPayment
+from .serializers import CustomerSerializer, DebtPaymentSerializer, SaleEditSerializer, SaleSerializer, change_sale_status, decide_credit, delete_debt_payment, delete_sale, edit_sale
 
 
 class CustomerViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.CreateModelMixin, mixins.UpdateModelMixin, ScopedViewSet):
@@ -60,9 +61,37 @@ class SaleViewSet(CreateListRetrieve, ScopedViewSet):
         """General Manager / Supervisor: delete a sale (with a reason); the stock comes back."""
         return self._out(delete_sale(self.get_object(), request.data.get('reason'), request.user))
 
+    @action(detail=True, methods=['post'])
+    def credit(self, request, pk=None):
+        """Accountant, then General Manager: approve or reject a credit sale."""
+        approve = request.data.get('decision') == 'approve'
+        return self._out(decide_credit(self.get_object(), approve, request.data.get('reason', ''), request.user))
+
     def get_permissions(self):
-        if self.action in ('status', 'edit', 'remove'):
+        if self.action in ('status', 'edit', 'remove', 'credit'):
             from rest_framework.permissions import IsAuthenticated
 
             return [IsAuthenticated()]
         return super().get_permissions()
+
+
+class DebtPaymentViewSet(CreateListRetrieve, ScopedViewSet):
+    """Money paid towards credit sales, on any day."""
+
+    queryset = DebtPayment.objects.select_related('sale').all()
+    serializer_class = DebtPaymentSerializer
+    read_pages = ['debts', 'ledger', 'reports', 'cashflow', 'closing', 'dashboard']
+    write_page = 'debts'
+    branch_fields = ['branch']
+
+    def get_permissions(self):
+        if self.action in ('create', 'remove'):
+            from rest_framework.permissions import IsAuthenticated
+
+            return [IsAuthenticated()]
+        return super().get_permissions()
+
+    @action(detail=True, methods=['post'], url_path='delete')
+    def remove(self, request, pk=None):
+        delete_debt_payment(self.get_object(), request.data.get('reason'), request.user)
+        return Response(status=204)

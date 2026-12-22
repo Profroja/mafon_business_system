@@ -36,7 +36,10 @@ export default function Ledger() {
   const scope = useScopeBranch()
   const branches = useData((s) => s.branches)
   // refresh when money moves anywhere in the system
-  const pulse = useData((s) => `${s.sales.length}:${s.expenses.length}:${s.closings.length}:${s.remittances.length}:${s.editLogs.length}`)
+  const pulse = useData(
+    (s) =>
+      `${s.sales.length}:${s.expenses.length}:${s.closings.length}:${s.remittances.length}:${s.editLogs.length}:${s.debts.length}:${s.money.length}:${s.sales.filter((x) => x.status === 'completed').length}`,
+  )
   const [range, setRange] = useState<RangeValue>(monthRange)
   const [branch, setBranch] = useState('all')
   const [account, setAccount] = useState<'all' | LedgerAccount>('all')
@@ -89,6 +92,11 @@ export default function Ledger() {
       case 'safe_out':
         return t('ledger.k.safeOut', { to: d.recipient || '—' })
       default:
+        if (e.kind === 'debt_payment' || e.kind === 'debt_payment_void') {
+          const d2 = e.details as Record<string, string>
+          const text = t('ledger.k.debt', { customer: d2.customer || '—', receipt: d2.receipt || '' })
+          return e.kind === 'debt_payment_void' ? t('ledger.k.moneyVoid', { text }) : text
+        }
         if (e.kind.startsWith('money_')) {
           const void_ = e.kind.endsWith('_void')
           const k = d.kind

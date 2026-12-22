@@ -51,7 +51,7 @@ export default function CashFlow({ embedded = false }: { embedded?: boolean }) {
   const rangeLabel = `${fmtDate(first, { day: 'numeric', month: 'short' })} – ${fmtDate(last)}`
   const where = branchId ? L.branch(branchId)?.name : t('common.allBranches')
 
-  const formula = `${num(tot.total)} − ${num(tot.expenseTotal)} − ${num(tot.bank)} − ${num(tot.lipaNamba)} = ${num(tot.cashOnHand)}`
+  const formula = `${num(tot.total)} − ${num(tot.expenseTotal)} − ${num(tot.bank)} − ${num(tot.lipaNamba)}${tot.credit ? ` − ${num(tot.credit)}` : ''}${tot.debtCash ? ` + ${num(tot.debtCash)}` : ''} = ${num(tot.cashOnHand)}`
 
   const copy = async () => {
     const lines = [
@@ -186,6 +186,8 @@ export default function CashFlow({ embedded = false }: { embedded?: boolean }) {
                 <th className="px-3 py-2.5 text-right">{t('nav.expenses')}</th>
                 <th className="px-3 py-2.5 text-right">{t('cashflow.bank')}</th>
                 <th className="px-3 py-2.5 text-right">{t('cashflow.lipaNamba')}</th>
+                <th className="px-3 py-2.5 text-right">{t('money2.credit')}</th>
+                <th className="px-3 py-2.5 text-right">{t('money2.debtPaid')}</th>
                 <th className="px-3 py-2.5 text-right">{t('closing.cashOnHand')}</th>
                 <th className="px-3 py-2.5 text-right">{t('closing.keptInSafe')}</th>
                 <th className="px-5 py-2.5 text-right">{t('closing.deposited')}</th>
@@ -225,6 +227,17 @@ export default function CashFlow({ embedded = false }: { embedded?: boolean }) {
                     </td>
                     <td className="tabular px-3 py-3 text-right whitespace-nowrap text-slate-700">{r.bank ? num(r.bank) : !future && <span className="text-slate-300">—</span>}</td>
                     <td className="tabular px-3 py-3 text-right whitespace-nowrap text-slate-700">{r.lipaNamba ? num(r.lipaNamba) : !future && <span className="text-slate-300">—</span>}</td>
+                    <td className="tabular px-3 py-3 text-right whitespace-nowrap text-amber-700">{r.credit ? num(r.credit) : !future && <span className="text-slate-300">—</span>}</td>
+                    <td className="tabular px-3 py-3 text-right whitespace-nowrap text-emerald-700">
+                      {r.debtPaid ? (
+                        <span title={t('money2.debtSplit', { cash: num(r.debtCash), bank: num(r.debtBank), lipa: num(r.debtMobile) })}>
+                          {num(r.debtPaid)}
+                          <span className="block text-[10.5px] font-normal text-slate-400">{t('money2.debtSplit', { cash: num(r.debtCash), bank: num(r.debtBank), lipa: num(r.debtMobile) })}</span>
+                        </span>
+                      ) : (
+                        !future && <span className="text-slate-300">—</span>
+                      )}
+                    </td>
                     <td className="tabular px-3 py-3 text-right font-semibold whitespace-nowrap text-slate-900">{future ? '' : num(r.cashOnHand)}</td>
                     <td className="tabular px-3 py-3 text-right whitespace-nowrap">
                       {future ? (
@@ -270,6 +283,8 @@ export default function CashFlow({ embedded = false }: { embedded?: boolean }) {
                 <td className="tabular px-3 py-3 text-right whitespace-nowrap text-red-600">{num(tot.expenseTotal)}</td>
                 <td className="tabular px-3 py-3 text-right whitespace-nowrap text-slate-900">{num(tot.bank)}</td>
                 <td className="tabular px-3 py-3 text-right whitespace-nowrap text-slate-900">{num(tot.lipaNamba)}</td>
+                <td className="tabular px-3 py-3 text-right whitespace-nowrap text-amber-700">{num(tot.credit)}</td>
+                <td className="tabular px-3 py-3 text-right whitespace-nowrap text-emerald-700">{num(tot.debtPaid)}</td>
                 <td className="tabular px-3 py-3 text-right whitespace-nowrap text-navy-900">{num(tot.cashOnHand)}</td>
                 <td className="tabular px-3 py-3 text-right whitespace-nowrap text-amber-800">{num(keptTot)}</td>
                 <td className="tabular px-5 py-3 text-right whitespace-nowrap text-sky-800">{num(depositedTot)}</td>

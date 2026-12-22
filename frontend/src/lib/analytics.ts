@@ -19,22 +19,30 @@ export function periodRange(p: Period, ref = new Date()): [Date, Date] {
 export function previousRange(p: Period, ref = new Date()): [Date, Date] {
   const [s, e] = periodRange(p, ref)
   if (p === 'today') {
-    const ps = new Date(s); ps.setDate(ps.getDate() - 1)
-    const pe = new Date(e); pe.setDate(pe.getDate() - 1)
+    const ps = new Date(s)
+    ps.setDate(ps.getDate() - 1)
+    const pe = new Date(e)
+    pe.setDate(pe.getDate() - 1)
     return [ps, pe]
   }
   if (p === 'week') {
-    const ps = new Date(s); ps.setDate(ps.getDate() - 7)
-    const pe = new Date(e); pe.setDate(pe.getDate() - 7)
+    const ps = new Date(s)
+    ps.setDate(ps.getDate() - 7)
+    const pe = new Date(e)
+    pe.setDate(pe.getDate() - 7)
     return [ps, pe]
   }
   if (p === 'month') {
-    const ps = new Date(s); ps.setMonth(ps.getMonth() - 1)
-    const pe = new Date(e); pe.setMonth(pe.getMonth() - 1)
+    const ps = new Date(s)
+    ps.setMonth(ps.getMonth() - 1)
+    const pe = new Date(e)
+    pe.setMonth(pe.getMonth() - 1)
     return [ps, pe]
   }
-  const ps = new Date(s); ps.setFullYear(ps.getFullYear() - 1)
-  const pe = new Date(e); pe.setFullYear(pe.getFullYear() - 1)
+  const ps = new Date(s)
+  ps.setFullYear(ps.getFullYear() - 1)
+  const pe = new Date(e)
+  pe.setFullYear(pe.getFullYear() - 1)
   return [ps, pe]
 }
 
@@ -67,7 +75,15 @@ export function salesTrend(sales: Sale[], p: Period) {
       const d = new Date(now.getFullYear(), m, 1)
       return {
         label: d.toLocaleDateString(loc(), { month: 'short' }),
-        value: m > now.getMonth() ? 0 : done.filter((s) => { const x = new Date(s.date); return x.getFullYear() === now.getFullYear() && x.getMonth() === m }).reduce((a, s) => a + s.total, 0),
+        value:
+          m > now.getMonth()
+            ? 0
+            : done
+                .filter((s) => {
+                  const x = new Date(s.date)
+                  return x.getFullYear() === now.getFullYear() && x.getMonth() === m
+                })
+                .reduce((a, s) => a + s.total, 0),
       }
     }).filter((_, m) => m <= now.getMonth())
   }
@@ -92,7 +108,10 @@ export function monthlySeries(sales: Sale[], expenses: Expense[], months = 6) {
   const now = new Date()
   return Array.from({ length: months }, (_, i) => {
     const d = new Date(now.getFullYear(), now.getMonth() - (months - 1 - i), 1)
-    const match = (iso: string) => { const x = new Date(iso); return x.getFullYear() === d.getFullYear() && x.getMonth() === d.getMonth() }
+    const match = (iso: string) => {
+      const x = new Date(iso)
+      return x.getFullYear() === d.getFullYear() && x.getMonth() === d.getMonth()
+    }
     return {
       label: d.toLocaleDateString(loc(), { month: 'short' }),
       sales: sumSales(completed(sales).filter((s) => match(s.date))),
@@ -111,5 +130,8 @@ export function topProducts(sales: Sale[], limit = 5) {
       map.set(it.productId, cur)
     }
   }
-  return [...map.entries()].map(([productId, v]) => ({ productId, ...v })).sort((a, b) => b.revenue - a.revenue).slice(0, limit)
+  return [...map.entries()]
+    .map(([productId, v]) => ({ productId, ...v }))
+    .sort((a, b) => b.revenue - a.revenue)
+    .slice(0, limit)
 }

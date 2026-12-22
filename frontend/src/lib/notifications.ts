@@ -5,7 +5,7 @@ import { isoDay } from './utils'
 
 export interface AppNotification {
   id: string
-  kind: 'out' | 'low' | 'transfer' | 'expense' | 'closing' | 'unclosed' | 'money' | 'closingRejected'
+  kind: 'out' | 'low' | 'transfer' | 'expense' | 'closing' | 'unclosed' | 'money' | 'closingRejected' | 'credit' | 'overdue'
   productId?: string
   branchId: string
   refId?: string
@@ -118,6 +118,31 @@ export function useNotifications(): AppNotification[] {
         })
       }
     }
+    // credit sales waiting for this user's approval, and debts past their due date
+    for (const s2 of sales) {
+      if (s2.paymentMethod !== 'credit' || (scope && s2.branchId !== scope)) continue
+      if ((s2.status === 'credit_acc' && user.role === 'accountant') || (s2.status === 'credit_gm' && user.role === 'admin'))
+        list.push({
+          id: `cr-${s2.id}-${s2.status}`,
+          kind: 'credit',
+          branchId: s2.branchId,
+          refId: s2.id,
+          at: s2.date,
+          link: '/debts',
+          params: { receipt: s2.receiptNo, amount: s2.total.toLocaleString('en-US'), branch: bname(s2.branchId) },
+        })
+      const owed = s2.total - (s2.paid ?? 0)
+      if (s2.status === 'completed' && owed > 0 && s2.dueDate && s2.dueDate < isoDay(new Date()) && user.role !== 'storekeeper')
+        list.push({
+          id: `od-${s2.id}`,
+          kind: 'overdue',
+          branchId: s2.branchId,
+          refId: s2.id,
+          at: `${s2.dueDate}T12:00:00`,
+          link: '/debts',
+          params: { receipt: s2.receiptNo, amount: owed.toLocaleString('en-US'), day: s2.dueDate },
+        })
+    }
     if (abilities.verifyClosing(user.role) || user.role === 'auditor') {
       for (const c of closings) {
         if (c.status !== 'submitted' || (scope && c.branchId !== scope)) continue
@@ -138,7 +163,7 @@ export function useNotifications(): AppNotification[] {
         }
       }
     }
-    const rank = { closingRejected: 0, unclosed: 0, money: 1, out: 2, closing: 3, transfer: 4, expense: 5, low: 6 }
+    const rank = { credit: 1, overdue: 2, closingRejected: 0, unclosed: 0, money: 1, out: 2, closing: 3, transfer: 4, expense: 5, low: 6 }
     return list.sort((a, b) => rank[a.kind] - rank[b.kind] || b.at.localeCompare(a.at))
   }, [user, scope, stock, products, branches, transfers, expenses, settings, closings, money, sales])
 }

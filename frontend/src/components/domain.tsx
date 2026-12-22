@@ -1,4 +1,5 @@
 import {
+  FileClock,
   Banknote,
   Building2,
   Cable,
@@ -82,7 +83,7 @@ export function StockBadge({ state }: { state: StockState }) {
 
 export function SaleStatusBadge({ status }: { status: Sale['status'] }) {
   const { t } = useTranslation()
-  const tone: Tone = status === 'completed' ? 'green' : status === 'draft' ? 'neutral' : 'red'
+  const tone: Tone = status === 'completed' ? 'green' : status === 'draft' ? 'neutral' : status === 'credit_acc' || status === 'credit_gm' ? 'blue' : 'red'
   return <Badge tone={tone}>{t(`saleStatus.${status}`)}</Badge>
 }
 
@@ -135,13 +136,14 @@ export function PaidFromPill({ from }: { from: Expense['paidFrom'] }) {
   )
 }
 
-const payIcon: Record<PaymentMethod, LucideIcon> = { cash: Banknote, mpesa: Smartphone, tigopesa: Smartphone, airtel: Smartphone, bank: Building2 }
+const payIcon: Record<PaymentMethod, LucideIcon> = { cash: Banknote, mpesa: Smartphone, tigopesa: Smartphone, airtel: Smartphone, bank: Building2, credit: FileClock }
 const payColor: Record<PaymentMethod, string> = {
   cash: 'text-emerald-600',
   mpesa: 'text-red-600',
   tigopesa: 'text-sky-600',
   airtel: 'text-rose-600',
   bank: 'text-navy-700',
+  credit: 'text-amber-600',
 }
 export function PaymentLabel({ method }: { method: PaymentMethod }) {
   const { t } = useTranslation()

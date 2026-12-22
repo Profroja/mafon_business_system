@@ -131,6 +131,56 @@ class PermissionTests(Base):
         self.assertEqual((r.json()['status'], r.json()['resolveNote']), ('resolved', 'Tawi limeleta slip sahihi'))
         self.assertEqual(gm.post(f'/api/closings/{cid}/resolve', {'note': 'tena tena'}, format='json').status_code, 400)
 
+    def test_credit_sale_approval_payments_and_money(self):
+        from apps.sales.models import Customer
+        cust = Customer.objects.create(name='Kampuni ya Tenda', phone='0700', branch=self.b1)
+        s1, acc, gm, mgr = self.client_for(self.sales1), self.client_for(self.acc), self.client_for(self.admin), self.client_for(self.mgr1)
+        due = (timezone.localdate() + timezone.timedelta(days=30)).isoformat()
+        line = [{'productId': str(self.prod.pk), 'qty': 3, 'price': 28000}]
+        # customer and due date are required
+        self.assertEqual(s1.post('/api/sales', {'items': line, 'paymentMethod': 'credit', 'status': 'completed', 'dueDate': due}, format='json').status_code, 400)
+        self.assertEqual(s1.post('/api/sales', {'items': line, 'paymentMethod': 'credit', 'status': 'completed', 'customerId': str(cust.pk)}, format='json').status_code, 400)
+        r = s1.post('/api/sales', {'items': line, 'paymentMethod': 'credit', 'status': 'completed', 'customerId': str(cust.pk), 'dueDate': due, 'creditNote': 'Tenda LPO-77'}, format='json')
+        self.assertEqual(r.status_code, 201, r.content)
+        sid = r.json()['id']
+        self.assertEqual(r.json()['status'], 'credit_acc')
+        self.assertEqual(self.qty(self.b1), 10)  # nothing leaves yet
+        # accountant first, then the General Manager
+        self.assertEqual(gm.post(f'/api/sales/{sid}/credit', {'decision': 'approve'}, format='json').status_code, 403)
+        self.assertEqual(acc.post(f'/api/sales/{sid}/credit', {'decision': 'approve'}, format='json').json()['status'], 'credit_gm')
+        self.assertEqual(acc.post(f'/api/sales/{sid}/credit', {'decision': 'approve'}, format='json').status_code, 403)
+        r = gm.post(f'/api/sales/{sid}/credit', {'decision': 'approve'}, format='json')
+        self.assertEqual((r.json()['status'], r.json()['paid']), ('completed', 0))
+        self.assertEqual(self.qty(self.b1), 7)
+        # counted as a sale today, but no cash
+        from apps.finance.services import day_money
+        m = day_money(self.b1, timezone.localdate())
+        self.assertEqual((m['total'], m['credit'], m['cash_on_hand']), (84000, 84000, 0))
+        # payments: cash at the shop joins today's cash; bank needs the slip; cannot pay more than owed
+        png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+        self.assertEqual(s1.post('/api/debt-payments', {'saleId': sid, 'amount': 30000, 'method': 'cash'}, format='json').status_code, 201)
+        self.assertEqual(acc.post('/api/debt-payments', {'saleId': sid, 'amount': 20000, 'method': 'bank'}, format='json').status_code, 400)
+        r = acc.post('/api/debt-payments', {'saleId': sid, 'amount': 20000, 'method': 'bank', 'reference': 'CRDB-9', 'receiptFile': png}, format='json')
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertEqual(acc.post('/api/debt-payments', {'saleId': sid, 'amount': 40000, 'method': 'mobile', 'receiptFile': png}, format='json').json()['code'], 'debt_overpaid')
+        self.assertEqual(self.client_for(self.sales2).post('/api/debt-payments', {'saleId': sid, 'amount': 1000, 'method': 'cash'}, format='json').status_code, 403)
+        m = day_money(self.b1, timezone.localdate())
+        self.assertEqual((m['debt_cash'], m['cash_on_hand']), (30000, 30000))
+        self.assertEqual(gm.get(f'/api/sales/{sid}').json()['paid'], 50000)
+        # ledger: no money for the credit sale itself, payments land on the till and the bank
+        led = gm.get('/api/ledger').json()
+        kinds = sorted((e['kind'], e['account'], e['amountIn']) for e in led['entries'] if e['kind'].startswith('debt') or (e['kind'] == 'sale' and e['ref'].startswith('DOM')))
+        self.assertEqual(kinds, [('debt_payment', 'bank', 20000), ('debt_payment', 'till', 30000)])
+        # a credit sale with payments cannot be deleted; the GM deletes a payment with a reason
+        self.assertEqual(mgr.post(f'/api/sales/{sid}/delete', {'reason': 'Kosa la kuingiza'}, format='json').json()['code'], 'debt_has_payments')
+        self.assertEqual(gm.post(f"/api/debt-payments/{r.json()['id']}/delete", {'reason': 'Imerudiwa kwa kosa'}, format='json').status_code, 204)
+        self.assertEqual(gm.get(f'/api/sales/{sid}').json()['paid'], 30000)
+        # a rejected credit sale moves no stock
+        r2 = s1.post('/api/sales', {'items': line, 'paymentMethod': 'credit', 'status': 'completed', 'customerId': str(cust.pk), 'dueDate': due}, format='json').json()
+        self.assertEqual(acc.post(f"/api/sales/{r2['id']}/credit", {'decision': 'reject', 'reason': ''}, format='json').status_code, 400)
+        self.assertEqual(acc.post(f"/api/sales/{r2['id']}/credit", {'decision': 'reject', 'reason': 'Deni la zamani halijalipwa'}, format='json').json()['status'], 'rejected')
+        self.assertEqual(self.qty(self.b1), 7)
+
     def test_general_manager_only_oversees(self):
         g = self.client_for(self.admin)
         r = g.post('/api/sales', {'items': [{'productId': str(self.prod.pk), 'qty': 1, 'price': 28000}], 'branchId': str(self.b1.pk), 'paymentMethod': 'cash', 'status': 'completed'}, format='json')

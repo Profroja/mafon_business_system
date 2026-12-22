@@ -94,6 +94,8 @@ def build_entries(branch_ids: list[str] | None, until: datetime) -> list[Entry]:
     for s in scoped(Sale.objects.filter(date__lte=until, status__in=[Sale.Status.COMPLETED, Sale.Status.CANCELLED]).order_by('date', 'created_at')):
         if s.status == Sale.Status.CANCELLED and s.pk not in deleted_sales:
             continue  # a draft that was dropped: no money ever moved
+        if s.payment_method == Sale.Payment.CREDIT:
+            continue  # sold on debt: money comes in later, as debt payments
         acc = account_for_payment(s.payment_method)
         det = {'method': s.payment_method, 'reference': s.reference}
         _signed(out, Entry(s.date, str(s.branch_id), acc, 'sale', s.receipt_no, s.total, str(s.pk), det))
@@ -161,6 +163,26 @@ def build_entries(branch_ids: list[str] | None, until: datetime) -> list[Entry]:
         if at <= until:
             money(at, str(log.branch_id), log.code, str(log.record_id), b.get('from_account', ''), b.get('to_account', ''), amount, det)
         money(log.created_at, str(log.branch_id), log.code, str(log.record_id), b.get('from_account', ''), b.get('to_account', ''), amount, det, void=True)
+
+    # Debt payments: cash at the shop joins the till; bank and Lipa Namba payments go to those accounts
+    from apps.sales.models import DebtPayment
+
+    dacc = {'cash': 'till', 'bank': 'bank', 'mobile': 'mobile'}
+    for d in scoped(DebtPayment.objects.filter(date__lte=until).select_related('sale', 'sale__customer').order_by('date', 'created_at')):
+        det = {'receipt': d.sale.receipt_no, 'customer': d.sale.customer.name if d.sale.customer else '', 'method': d.method, 'reference': d.reference, 'note': d.note}
+        _signed(out, Entry(d.date, str(d.branch_id), dacc[d.method], 'debt_payment', d.code, d.amount, str(d.pk), det))
+    for log in scoped(EditLog.objects.filter(kind='debt', action='delete', created_at__lte=until)):
+        b = log.before or {}
+        det = {'receipt': b.get('receipt', ''), 'customer': b.get('customer', ''), 'method': b.get('method', 'cash'), 'reference': b.get('reference', ''), 'note': b.get('note', ''), 'reason': log.reason}
+        amount = int(b.get('amount') or 0)
+        try:
+            at = datetime.fromisoformat(b['date'])
+        except (KeyError, TypeError, ValueError):
+            at = log.created_at
+        acc = dacc.get(b.get('method'), 'till')
+        if at <= until:
+            _signed(out, Entry(at, str(log.branch_id), acc, 'debt_payment', log.code, amount, str(log.record_id), det))
+        _signed(out, Entry(log.created_at, str(log.branch_id), acc, 'debt_payment_void', log.code, -amount, str(log.record_id), det))
 
     out.sort(key=lambda e: (e.at, e.order))  # stable: same-moment entries keep the order they were recorded in
     return out

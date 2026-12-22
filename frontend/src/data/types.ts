@@ -14,6 +14,7 @@ export type NavKey =
   | 'transfers'
   | 'expenses'
   | 'moneyTx'
+  | 'debts'
   | 'ledger'
   | 'customers'
   | 'branches'
@@ -114,7 +115,7 @@ export interface Supplier {
   location: string
 }
 
-export type PaymentMethod = 'cash' | 'mpesa' | 'tigopesa' | 'airtel' | 'bank'
+export type PaymentMethod = 'cash' | 'mpesa' | 'tigopesa' | 'airtel' | 'bank' | 'credit'
 
 export interface LineItem {
   productId: string
@@ -135,9 +136,37 @@ export interface Sale {
   total: number
   paymentMethod: PaymentMethod
   reference: string
-  status: 'completed' | 'draft' | 'cancelled'
+  /** credit sales wait for the accountant (credit_acc), then the General Manager (credit_gm) */
+  status: 'completed' | 'draft' | 'cancelled' | 'credit_acc' | 'credit_gm' | 'rejected'
   /** photo/PDF of the payment proof taken at the point of sale */
   attachmentUrl?: string | null
+  /** credit (debt) sales */
+  dueDate?: string | null
+  creditNote?: string
+  accApprovedBy?: string | null
+  accApprovedAt?: string | null
+  gmApprovedBy?: string | null
+  gmApprovedAt?: string | null
+  rejectReason?: string
+  rejectedBy?: string | null
+  /** paid so far towards a credit sale */
+  paid?: number
+}
+
+/** Money a customer paid towards a credit sale, on any day, and where it went */
+export interface DebtPayment {
+  id: string
+  code: string
+  saleId: string
+  branchId: string
+  date: string
+  amount: number
+  method: 'cash' | 'bank' | 'mobile'
+  reference: string
+  note: string
+  receiptUrl: string | null
+  recordedBy: string
+  createdAt: string
 }
 
 export interface StockReceipt {
@@ -224,6 +253,8 @@ export interface DailyClosing {
   expenseTotal: number
   bank: number
   lipaNamba: number
+  credit: number
+  debtCash: number
   cashOnHand: number
   /** Where the day's cash went at closing: this part banked (with slip), the rest kept in the safe */
   deposited: number

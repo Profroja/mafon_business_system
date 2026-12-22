@@ -188,7 +188,7 @@ export function EditSaleModal({ sale, onClose }: { sale: Sale; onClose: () => vo
         </Field>
         <Field label={t('sales.paymentMethod')}>
           <Select value={method} onChange={(e) => setMethod(e.target.value as PaymentMethod)}>
-            {METHODS.map((m) => (
+            {(sale.paymentMethod === 'credit' ? (['credit'] as PaymentMethod[]) : METHODS).map((m) => (
               <option key={m} value={m}>
                 {t(`payment.${m}`)}
               </option>

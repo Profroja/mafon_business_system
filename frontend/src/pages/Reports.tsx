@@ -338,7 +338,7 @@ export default function Reports() {
           return { d, b, m, c }
         }),
       )
-      .filter((r) => r.m.total || r.m.expenses.length || r.c)
+      .filter((r) => r.m.total || r.m.expenses.length || r.m.debtPaid || r.c)
     const pick = (mine: typeof rows) => ({
       total: sum(mine, (r) => r.m.total),
       cash: sum(mine, (r) => r.m.cash),
@@ -346,6 +346,8 @@ export default function Reports() {
       safeExp: sum(mine, (r) => r.m.safeExpenseTotal),
       bank: sum(mine, (r) => r.m.bank),
       lipa: sum(mine, (r) => r.m.lipaNamba),
+      credit: sum(mine, (r) => r.m.credit),
+      debtPaid: sum(mine, (r) => r.m.debtPaid),
       onHand: sum(mine, (r) => r.m.cashOnHand),
       kept: sum(mine, (r) => r.c?.keptInSafe ?? 0),
       deposited: sum(mine, (r) => r.c?.deposited ?? 0),
@@ -366,14 +368,16 @@ export default function Reports() {
                 t('reports.expCash'),
                 t('cashflow.bank'),
                 t('cashflow.lipaNamba'),
+                t('money2.credit'),
+                t('money2.debtPaid'),
                 t('closing.cashOnHand'),
                 t('closing.keptInSafe'),
                 t('closing.deposited'),
                 t('reports.expSafe'),
               ],
-              align: ['l', 'r', 'r', 'r', 'r', 'r', 'r', 'r', 'r'] as ('l' | 'r')[],
-              rows: perBranch.map((r) => [r.b.name, r.total, r.exp, r.bank, r.lipa, red(r.onHand), r.kept, r.deposited, r.safeExp] as Cell[]),
-              foot: [t('common.total'), tot.total, tot.exp, tot.bank, tot.lipa, red(tot.onHand), tot.kept, tot.deposited, tot.safeExp] as Cell[],
+              align: ['l', 'r', 'r', 'r', 'r', 'r', 'r', 'r', 'r', 'r', 'r'] as ('l' | 'r')[],
+              rows: perBranch.map((r) => [r.b.name, r.total, r.exp, r.bank, r.lipa, r.credit, r.debtPaid, red(r.onHand), r.kept, r.deposited, r.safeExp] as Cell[]),
+              foot: [t('common.total'), tot.total, tot.exp, tot.bank, tot.lipa, tot.credit, tot.debtPaid, red(tot.onHand), tot.kept, tot.deposited, tot.safeExp] as Cell[],
             },
           ]
         : []),
@@ -386,12 +390,14 @@ export default function Reports() {
           t('reports.expCash'),
           t('cashflow.bank'),
           t('cashflow.lipaNamba'),
+          t('money2.credit'),
+          t('money2.debtPaid'),
           t('closing.cashOnHand'),
           t('closing.keptInSafe'),
           t('closing.deposited'),
           t('common.status'),
         ],
-        align: ['l', ...B<'l'>('l'), 'r', 'r', 'r', 'r', 'r', 'r', 'r', 'l'],
+        align: ['l', ...B<'l'>('l'), 'r', 'r', 'r', 'r', 'r', 'r', 'r', 'r', 'r', 'l'],
         rows: rows.map(({ d, b, m, c }) => [
           fmtDate(`${d}T12:00:00`),
           ...B(b.name),
@@ -399,12 +405,34 @@ export default function Reports() {
           m.expenseTotal,
           m.bank,
           m.lipaNamba,
+          m.credit,
+          m.debtPaid,
           red(m.cashOnHand),
           c ? c.keptInSafe : notClosed,
           c ? c.deposited : notClosed,
           c ? t(c.status === 'verified' ? 'dashboard.pillVerified' : 'dashboard.pillClosed') : ({ v: t('dashboard.pillOpen'), tone: 'orange' } as Cell),
         ]),
-        foot: [t('common.total'), ...B(''), tot.total, tot.exp, tot.bank, tot.lipa, red(tot.onHand), tot.kept, tot.deposited, ''],
+        foot: [t('common.total'), ...B(''), tot.total, tot.exp, tot.bank, tot.lipa, tot.credit, tot.debtPaid, red(tot.onHand), tot.kept, tot.deposited, ''],
+      },
+      {
+        title: t('debts.paymentsTitle'),
+        headers: [t('common.date'), t('debts.code'), ...B(t('common.branch')), t('debts.customer'), t('debts.where'), t('debts.reference'), t('common.amount')],
+        align: ['l', 'l', ...B<'l'>('l'), 'l', 'l', 'l', 'r'],
+        rows: rows
+          .flatMap((r) => r.m.debtPayments)
+          .map((d) => {
+            const s = allSales.find((x) => x.id === d.saleId)
+            return [
+              fmtDateTime(d.date),
+              d.code,
+              ...B(L.branch(d.branchId)?.name ?? ''),
+              L.customer(s?.customerId ?? null)?.name ?? '',
+              t(`debts.method.${d.method}`),
+              d.reference || '—',
+              d.amount,
+            ] as Cell[]
+          }),
+        foot: [t('common.total'), '', ...B(''), '', '', '', tot.debtPaid],
       },
       { title: t('reports.allExpenses'), headers: exTable.headers, align: exTable.align as ('l' | 'r')[], rows: exTable.rows, foot: exTable.foot },
     ]
@@ -413,6 +441,8 @@ export default function Reports() {
       { label: t('reports.cashSales'), value: tzs(tot.cash) },
       { label: t('cashflow.bank'), value: tzs(tot.bank) },
       { label: t('cashflow.lipaNamba'), value: tzs(tot.lipa) },
+      { label: t('money2.credit'), value: tzs(tot.credit) },
+      { label: t('money2.debtPaid'), value: tzs(tot.debtPaid) },
       { label: t('reports.expCash'), value: tzs(tot.exp) },
       { label: t('reports.expSafe'), value: tzs(tot.safeExp) },
       { label: t('closing.cashOnHand'), value: { v: tzs(tot.onHand), tone: tot.onHand < 0 ? 'red' : 'green' } },
@@ -422,7 +452,13 @@ export default function Reports() {
     body = (
       <>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 xl:grid-cols-4">
-          <KpiCard label={t('cashflow.takings')} value={tzs(tot.total)} icon={TrendingUp} accent="navy" foot={`${t('reports.cashSales')}: ${num(tot.cash)}`} />
+          <KpiCard
+            label={t('cashflow.takings')}
+            value={tzs(tot.total)}
+            icon={TrendingUp}
+            accent="navy"
+            foot={`${t('reports.cashSales')}: ${num(tot.cash)}${tot.credit ? ` · ${t('money2.credit')}: ${num(tot.credit)}` : ''}${tot.debtPaid ? ` · ${t('money2.debtPaid')}: ${num(tot.debtPaid)}` : ''}`}
+          />
           <KpiCard
             label={t('reports.bankLipa')}
             value={tzs(tot.bank + tot.lipa)}
@@ -453,6 +489,7 @@ export default function Reports() {
                 { key: 'cash', label: t('payment.cash'), value: tot.cash },
                 { key: 'bank', label: t('cashflow.bank'), value: tot.bank },
                 { key: 'lipa', label: t('cashflow.lipaNamba'), value: tot.lipa },
+                { key: 'credit', label: t('money2.credit'), value: tot.credit },
               ]}
               emptyText={t('common.noResults')}
               otherLabel={t('reports.others')}

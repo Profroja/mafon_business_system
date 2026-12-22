@@ -75,12 +75,14 @@ export default function BranchDashboard() {
                 t('payment.cash'),
                 t('cashflow.lipaNamba'),
                 t('cashflow.bank'),
+                t('money2.credit'),
                 t('dashboard.totalSales'),
+                t('money2.debtPaid'),
                 t('nav.expenses'),
                 t('closing.cashOnHand'),
                 t('dashboard.books'),
               ],
-              align: ['l', 'r', 'r', 'r', 'r', 'r', 'r', 'r', 'r', 'l'],
+              align: ['l', 'r', 'r', 'r', 'r', 'r', 'r', 'r', 'r', 'r', 'r', 'l'],
               rows: past.map(({ m, items, closing }) => {
                 const st = closing?.status ?? 'open'
                 return [
@@ -90,13 +92,28 @@ export default function BranchDashboard() {
                   m.cash,
                   m.lipaNamba,
                   m.bank,
+                  m.credit,
                   { v: m.total, bold: true },
+                  m.debtPaid,
                   m.expenseTotal,
                   m.cashOnHand < 0 ? { v: m.cashOnHand, tone: 'red' } : m.cashOnHand,
                   st === 'open' ? { v: t(`closing.state.${st}`), tone: 'orange' } : t(`closing.state.${st}`),
                 ]
               }),
-              foot: [t('common.total'), sum((r) => r.m.sales.length), sum((r) => r.items), sum((r) => r.m.cash), tot.lipaNamba, tot.bank, tot.total, tot.expenseTotal, tot.cashOnHand, ''],
+              foot: [
+                t('common.total'),
+                sum((r) => r.m.sales.length),
+                sum((r) => r.items),
+                sum((r) => r.m.cash),
+                tot.lipaNamba,
+                tot.bank,
+                tot.credit,
+                tot.total,
+                tot.debtPaid,
+                tot.expenseTotal,
+                tot.cashOnHand,
+                '',
+              ],
             },
           ],
         },
@@ -153,7 +170,9 @@ export default function BranchDashboard() {
                 <th className="px-3 py-2.5 text-right">{t('payment.cash')}</th>
                 <th className="px-3 py-2.5 text-right">{t('cashflow.lipaNamba')}</th>
                 <th className="px-3 py-2.5 text-right">{t('cashflow.bank')}</th>
+                <th className="px-3 py-2.5 text-right">{t('money2.credit')}</th>
                 <th className="px-3 py-2.5 text-right">{t('dashboard.totalSales')}</th>
+                <th className="px-3 py-2.5 text-right">{t('money2.debtPaid')}</th>
                 <th className="px-3 py-2.5 text-right">{t('nav.expenses')}</th>
                 <th className="px-3 py-2.5 text-right">{t('closing.cashOnHand')}</th>
                 <th className="px-5 py-2.5">{t('dashboard.books')}</th>
@@ -178,14 +197,16 @@ export default function BranchDashboard() {
                       <td className="tabular px-3 py-3 text-right text-slate-700">{v(m.cash)}</td>
                       <td className="tabular px-3 py-3 text-right text-slate-700">{v(m.lipaNamba)}</td>
                       <td className="tabular px-3 py-3 text-right text-slate-700">{v(m.bank)}</td>
+                      <td className="tabular px-3 py-3 text-right">{v(m.credit, 'text-amber-700')}</td>
                       <td className="tabular px-3 py-3 text-right font-semibold text-slate-900">{v(m.total)}</td>
+                      <td className="tabular px-3 py-3 text-right">{v(m.debtPaid, 'text-emerald-700')}</td>
                       <td className="tabular px-3 py-3 text-right">{v(m.expenseTotal, 'text-red-600')}</td>
                       <td className="tabular px-3 py-3 text-right font-semibold text-navy-900">{future ? '' : num(m.cashOnHand)}</td>
                       <td className="px-5 py-3">{!future && <BooksBadge state={closing?.status ?? 'open'} />}</td>
                     </tr>
                     {isOpen && (
                       <tr className="bg-slate-50/60">
-                        <td colSpan={12} className="px-5 pt-1 pb-4 sm:pl-16">
+                        <td colSpan={14} className="px-5 pt-1 pb-4 sm:pl-16">
                           <DayDetails m={m} />
                         </td>
                       </tr>
@@ -203,7 +224,9 @@ export default function BranchDashboard() {
                 <td className="tabular px-3 py-3 text-right">{num(sum((r) => r.m.cash))}</td>
                 <td className="tabular px-3 py-3 text-right">{num(sum((r) => r.m.lipaNamba))}</td>
                 <td className="tabular px-3 py-3 text-right">{num(sum((r) => r.m.bank))}</td>
+                <td className="tabular px-3 py-3 text-right text-amber-700">{num(sum((r) => r.m.credit))}</td>
                 <td className="tabular px-3 py-3 text-right">{num(sum((r) => r.m.total))}</td>
+                <td className="tabular px-3 py-3 text-right text-emerald-700">{num(sum((r) => r.m.debtPaid))}</td>
                 <td className="tabular px-3 py-3 text-right text-red-600">{num(sum((r) => r.m.expenseTotal))}</td>
                 <td className="tabular px-3 py-3 text-right text-navy-900">{num(sum((r) => r.m.cashOnHand))}</td>
                 <td className="hidden" />

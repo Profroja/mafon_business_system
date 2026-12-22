@@ -46,7 +46,7 @@ export default function MoneyTx() {
   const all = useData((s) => s.money)
   const decide = useData((s) => s.decideMoney)
   const remove = useData((s) => s.removeMoney)
-  const pulse = useData((s) => `${s.sales.length}:${s.expenses.length}:${s.closings.length}:${s.money.length}:${s.money.filter((m) => m.status === 'approved').length}`)
+  const pulse = useData((s) => `${s.sales.length}:${s.expenses.length}:${s.closings.length}:${s.money.length}:${s.money.filter((m) => m.status === 'approved').length}:${s.debts.length}`)
   const [range, setRange] = useState<RangeValue>(defaultRange('30'))
   const [kind, setKind] = useState('all')
   const [status, setStatus] = useState('all')

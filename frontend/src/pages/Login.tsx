@@ -73,12 +73,37 @@ export default function Login() {
             <form onSubmit={submit} className="space-y-4" noValidate>
               {errors.form && <div className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-[13px] text-red-700">{errors.form}</div>}
               <Field error={errors.username}>
-                <Input icon={UserIcon} value={username} onChange={(e) => setUsername(e.target.value)} placeholder={t('auth.username')} aria-label={t('auth.username')} autoComplete="username" invalid={!!errors.username} className="h-12" autoFocus />
+                <Input
+                  icon={UserIcon}
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  placeholder={t('auth.username')}
+                  aria-label={t('auth.username')}
+                  autoComplete="username"
+                  invalid={!!errors.username}
+                  className="h-12"
+                  autoFocus
+                />
               </Field>
               <Field error={errors.password}>
                 <div className="relative">
-                  <Input icon={Lock} type={show ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} placeholder={t('auth.password')} aria-label={t('auth.password')} autoComplete="current-password" invalid={!!errors.password} className="h-12 pr-11" />
-                  <button type="button" aria-label={show ? t('auth.hidePassword') : t('auth.showPassword')} onClick={() => setShow(!show)} className="absolute top-1/2 right-2.5 grid size-8 -translate-y-1/2 cursor-pointer place-items-center rounded-md text-slate-500 hover:text-slate-800">
+                  <Input
+                    icon={Lock}
+                    type={show ? 'text' : 'password'}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder={t('auth.password')}
+                    aria-label={t('auth.password')}
+                    autoComplete="current-password"
+                    invalid={!!errors.password}
+                    className="h-12 pr-11"
+                  />
+                  <button
+                    type="button"
+                    aria-label={show ? t('auth.hidePassword') : t('auth.showPassword')}
+                    onClick={() => setShow(!show)}
+                    className="absolute top-1/2 right-2.5 grid size-8 -translate-y-1/2 cursor-pointer place-items-center rounded-md text-slate-500 hover:text-slate-800"
+                  >
                     {show ? <EyeOff className="size-[18px]" /> : <Eye className="size-[18px]" />}
                   </button>
                 </div>
@@ -96,19 +121,11 @@ export default function Login() {
                 {t('auth.submit')}
               </Button>
             </form>
-
           </div>
-
         </div>
       </div>
 
-      <Modal
-        open={forgot}
-        onClose={() => setForgot(false)}
-        title={t('auth.forgotTitle')}
-        size="sm"
-        footer={<Button onClick={() => setForgot(false)}>{t('common.close')}</Button>}
-      >
+      <Modal open={forgot} onClose={() => setForgot(false)} title={t('auth.forgotTitle')} size="sm" footer={<Button onClick={() => setForgot(false)}>{t('common.close')}</Button>}>
         <p className="text-sm leading-relaxed text-slate-600">{t('auth.forgotAskAdmin')}</p>
       </Modal>
     </div>

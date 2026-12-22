@@ -69,6 +69,8 @@ class DailyClosing(BaseModel):
     expense_total = models.BigIntegerField(default=0)
     bank = models.BigIntegerField(default=0)
     lipa_namba = models.BigIntegerField(default=0)
+    credit = models.BigIntegerField(default=0)  # sold on debt that day (no money yet)
+    debt_cash = models.BigIntegerField(default=0)  # debt paid in cash at the shop that day
     cash_on_hand = models.BigIntegerField(default=0)
     # Where the day's cash went when the day was closed: this part to the bank (with the slip), the rest into the safe
     deposited = models.BigIntegerField(default=0)

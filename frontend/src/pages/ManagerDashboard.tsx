@@ -301,6 +301,8 @@ export function MoneyFlowCard({ className, from, to }: { className?: string; fro
               <th className={cn(pt.th, 'text-right')}>{t('nav.expenses')}</th>
               <th className={cn(pt.th, 'text-right')}>{t('cashflow.bank')}</th>
               <th className={cn(pt.th, 'text-right')}>{t('cashflow.lipaNamba')}</th>
+              <th className={cn(pt.th, 'text-right')}>{t('money2.credit')}</th>
+              <th className={cn(pt.th, 'text-right')}>{t('money2.debtPaid')}</th>
               <th className={cn(pt.th, 'text-right')}>{t('closing.cashOnHand')}</th>
               <th className={cn(pt.th, 'text-right')}>{t('closing.keptInSafe')}</th>
               <th className={cn(pt.th, 'text-right')}>{t('closing.deposited')}</th>
@@ -316,6 +318,13 @@ export function MoneyFlowCard({ className, from, to }: { className?: string; fro
                 <td className={cn(pt.td, pt.num, r.m.expenseTotal ? 'text-red-600' : 'text-slate-400')}>{num(r.m.expenseTotal)}</td>
                 <td className={cn(pt.td, pt.num, 'text-slate-700')}>{num(r.m.bank)}</td>
                 <td className={cn(pt.td, pt.num, 'text-slate-700')}>{num(r.m.lipaNamba)}</td>
+                <td className={cn(pt.td, pt.num, r.m.credit ? 'text-amber-700' : 'text-slate-400')}>{num(r.m.credit)}</td>
+                <td
+                  className={cn(pt.td, pt.num, r.m.debtPaid ? 'text-emerald-700' : 'text-slate-400')}
+                  title={t('money2.debtSplit', { cash: num(r.m.debtCash), bank: num(r.m.debtBank), lipa: num(r.m.debtMobile) })}
+                >
+                  {num(r.m.debtPaid)}
+                </td>
                 <td className={cn(pt.td, pt.num, 'font-semibold', r.m.cashOnHand < 0 ? 'text-red-600' : 'text-slate-900')}>{num(r.m.cashOnHand)}</td>
                 <td className={cn(pt.td, pt.num)}>
                   {r.closed ? (
@@ -356,6 +365,8 @@ export function MoneyFlowCard({ className, from, to }: { className?: string; fro
                 <td className={cn(pt.td, pt.num, 'text-red-600')}>{num(total.expenseTotal)}</td>
                 <td className={cn(pt.td, pt.num)}>{num(total.bank)}</td>
                 <td className={cn(pt.td, pt.num)}>{num(total.lipaNamba)}</td>
+                <td className={cn(pt.td, pt.num, 'text-amber-700')}>{num(total.credit)}</td>
+                <td className={cn(pt.td, pt.num, 'text-emerald-700')}>{num(total.debtPaid)}</td>
                 <td className={cn(pt.td, pt.num, 'text-navy-900')}>{num(total.cashOnHand)}</td>
                 <td className={cn(pt.td, pt.num, 'text-amber-800')}>{num(keptTot)}</td>
                 <td className={cn(pt.td, pt.num, 'text-sky-800')}>{num(depositedTot)}</td>
@@ -411,12 +422,14 @@ function MoneyHeads() {
       <th className="px-3 py-2.5 text-right">{t('nav.expenses')}</th>
       <th className="px-3 py-2.5 text-right">{t('cashflow.bank')}</th>
       <th className="px-3 py-2.5 text-right">{t('cashflow.lipaNamba')}</th>
+      <th className="px-3 py-2.5 text-right">{t('money2.credit')}</th>
+      <th className="px-3 py-2.5 text-right">{t('money2.debtPaid')}</th>
       <th className="px-5 py-2.5 text-right">{t('closing.cashOnHand')}</th>
     </>
   )
 }
 
-function MoneyCells({ m, future, total }: { m: Pick<DayMoney, 'total' | 'expenseTotal' | 'bank' | 'lipaNamba' | 'cashOnHand'>; future?: boolean; total?: boolean }) {
+function MoneyCells({ m, future, total }: { m: Pick<DayMoney, 'total' | 'expenseTotal' | 'bank' | 'lipaNamba' | 'credit' | 'debtPaid' | 'cashOnHand'>; future?: boolean; total?: boolean }) {
   if (total)
     return (
       <>
@@ -424,6 +437,8 @@ function MoneyCells({ m, future, total }: { m: Pick<DayMoney, 'total' | 'expense
         <td className="tabular px-3 py-3 text-right whitespace-nowrap text-red-600">{num(m.expenseTotal)}</td>
         <td className="tabular px-3 py-3 text-right whitespace-nowrap">{num(m.bank)}</td>
         <td className="tabular px-3 py-3 text-right whitespace-nowrap">{num(m.lipaNamba)}</td>
+        <td className="tabular px-3 py-3 text-right whitespace-nowrap text-amber-700">{num(m.credit)}</td>
+        <td className="tabular px-3 py-3 text-right whitespace-nowrap text-emerald-700">{num(m.debtPaid)}</td>
         <td className="tabular px-5 py-3 text-right whitespace-nowrap text-navy-900">{num(m.cashOnHand)}</td>
       </>
     )
@@ -433,6 +448,8 @@ function MoneyCells({ m, future, total }: { m: Pick<DayMoney, 'total' | 'expense
       <Money value={m.expenseTotal} future={future} tone="text-red-600" />
       <Money value={m.bank} future={future} />
       <Money value={m.lipaNamba} future={future} />
+      <Money value={m.credit} future={future} tone="text-amber-700" />
+      <Money value={m.debtPaid} future={future} tone="text-emerald-700" />
       <td className="tabular px-5 py-3 text-right font-semibold whitespace-nowrap text-slate-900">{future ? '' : num(m.cashOnHand)}</td>
     </>
   )

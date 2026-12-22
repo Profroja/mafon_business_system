@@ -22,6 +22,7 @@ import {
   Users,
   Wallet,
   Landmark,
+  FileClock,
 } from 'lucide-react'
 import { useData } from '@/store/data'
 import { companyWide, useCurrentUser, useSession } from '@/store/session'
@@ -184,7 +185,18 @@ export function Topbar({ onMenu, onLogout }: { onMenu: () => void; onLogout: () 
   )
 }
 
-const notifIcon = { out: PackageX, low: TriangleAlert, transfer: ArrowLeftRight, expense: Wallet, closing: BookCheck, unclosed: BookX, money: Landmark, closingRejected: BookX }
+const notifIcon = {
+  out: PackageX,
+  low: TriangleAlert,
+  transfer: ArrowLeftRight,
+  expense: Wallet,
+  closing: BookCheck,
+  unclosed: BookX,
+  money: Landmark,
+  closingRejected: BookX,
+  credit: FileClock,
+  overdue: FileClock,
+}
 const notifTint = {
   out: 'bg-red-50 text-red-600',
   low: 'bg-amber-50 text-amber-600',
@@ -194,6 +206,8 @@ const notifTint = {
   unclosed: 'bg-red-50 text-red-600',
   money: 'bg-indigo-50 text-indigo-600',
   closingRejected: 'bg-red-50 text-red-600',
+  credit: 'bg-amber-50 text-amber-700',
+  overdue: 'bg-red-50 text-red-600',
 }
 
 function NotificationBell({ open, onToggle, onClose }: { open: boolean; onToggle: () => void; onClose: () => void }) {

@@ -9,6 +9,7 @@ import type { NavKey } from './store/session'
 const Dashboard = lazy(() => import('./pages/Dashboard'))
 const Ledger = lazy(() => import('./pages/Ledger'))
 const MoneyTx = lazy(() => import('./pages/MoneyTx'))
+const Debts = lazy(() => import('./pages/Debts'))
 const Inventory = lazy(() => import('./pages/Inventory'))
 const Pos = lazy(() => import('./pages/Pos'))
 const SalesHistory = lazy(() => import('./pages/SalesHistory'))
@@ -52,6 +53,7 @@ const router = createBrowserRouter([
       { path: 'expenses', element: page('expenses', <Expenses />) },
       { path: 'ledger', element: page('ledger', <Ledger />) },
       { path: 'money', element: page('moneyTx', <MoneyTx />) },
+      { path: 'debts', element: page('debts', <Debts />) },
       { path: 'customers', element: page('customers', <Customers />) },
       { path: 'branches', element: page('branches', <Branches />) },
       { path: 'branches/:id', element: page('branches', <BranchDetail />) },

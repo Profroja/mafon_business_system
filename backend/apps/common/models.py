@@ -39,6 +39,7 @@ class EditLog(BaseModel):
         SALE = 'sale'
         EXPENSE = 'expense'
         MONEY = 'money'  # company money transactions (payroll, purchases, transfers…)
+        DEBT = 'debt'
 
     class Action(models.TextChoices):
         EDIT = 'edit'

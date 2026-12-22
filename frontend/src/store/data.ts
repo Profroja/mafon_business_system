@@ -21,6 +21,7 @@ import type {
   Unit,
   User,
   MoneyTransaction,
+  DebtPayment,
 } from '@/data/types'
 
 const emptySettings: CompanySettings = {
@@ -56,6 +57,7 @@ const collections = {
   remittances: '/remittances',
   editLogs: '/edit-logs',
   money: '/money-transactions',
+  debts: '/debt-payments',
 } as const
 type CollectionKey = keyof typeof collections
 
@@ -67,6 +69,9 @@ export interface NewSale {
   paymentMethod: PaymentMethod
   reference: string
   status: 'completed' | 'draft'
+  /** credit sales: pay-by date and a note (tender / LPO number) */
+  dueDate?: string
+  creditNote?: string
   /** photo/PDF of the payment proof as a data URL */
   attachmentFile?: string | null
 }
@@ -90,6 +95,7 @@ interface DataState {
   remittances: Remittance[]
   editLogs: EditLog[]
   money: MoneyTransaction[]
+  debts: DebtPayment[]
   settings: CompanySettings
 
   /** Load everything this user may see. Endpoints the user has no access to load as empty lists. */
@@ -137,6 +143,10 @@ interface DataState {
   addMoney: (m: Omit<MoneyTransaction, 'id' | 'code' | 'status' | 'recordedBy' | 'decidedBy' | 'decidedAt' | 'receiptUrl' | 'createdAt'> & { receiptFile?: string | null }) => Promise<MoneyTransaction>
   decideMoney: (id: string, status: 'approved' | 'rejected') => Promise<void>
   removeMoney: (id: string, reason: string) => Promise<void>
+  /** credit sales: accountant then General Manager approve or reject */
+  decideCredit: (id: string, decision: 'approve' | 'reject', reason?: string) => Promise<void>
+  addDebtPayment: (p: { saleId: string; amount: number; method: DebtPayment['method']; date?: string; reference: string; note: string; receiptFile: string | null }) => Promise<DebtPayment>
+  removeDebtPayment: (id: string, reason: string) => Promise<void>
   addUnit: (u: Omit<Unit, 'id'>) => Promise<Unit>
   removeUnit: (id: string) => Promise<void>
   updateSettings: (patch: Partial<CompanySettings>) => Promise<void>
@@ -161,6 +171,7 @@ const empty = {
   remittances: [],
   editLogs: [],
   money: [],
+  debts: [],
   settings: emptySettings,
 }
 
@@ -345,6 +356,22 @@ export const useData = create<DataState>((set, getState) => ({
     await post(`/money-transactions/${id}/delete`, { reason })
     set((s) => ({ money: s.money.filter((m) => m.id !== id) }))
     await getState().refresh('editLogs')
+  },
+  decideCredit: async (id, decision, reason) => {
+    const sale = await post<Sale>(`/sales/${id}/credit`, { decision, reason })
+    set((s) => ({ sales: upsert(s.sales, sale) }))
+    if (sale.status === 'completed') await getState().refresh('stock')
+  },
+  addDebtPayment: async (p) => {
+    const full = await post<DebtPayment>('/debt-payments', p)
+    set((s) => ({ debts: upsert(s.debts, full) }))
+    await getState().refresh('sales', 'closings')
+    return full
+  },
+  removeDebtPayment: async (id, reason) => {
+    await post(`/debt-payments/${id}/delete`, { reason })
+    set((s) => ({ debts: s.debts.filter((d) => d.id !== id) }))
+    await getState().refresh('sales', 'closings', 'editLogs')
   },
   removeExpense: async (id, reason) => {
     await post(`/expenses/${id}/delete`, { reason })

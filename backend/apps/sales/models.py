@@ -25,6 +25,10 @@ class Sale(BaseModel):
         COMPLETED = 'completed'
         DRAFT = 'draft'
         CANCELLED = 'cancelled'
+        # Credit sales wait for the accountant, then the General Manager, before the goods leave
+        CREDIT_ACC = 'credit_acc'
+        CREDIT_GM = 'credit_gm'
+        REJECTED = 'rejected'
 
     class Payment(models.TextChoices):
         CASH = 'cash'
@@ -32,6 +36,7 @@ class Sale(BaseModel):
         TIGOPESA = 'tigopesa'
         AIRTEL = 'airtel'
         BANK = 'bank'
+        CREDIT = 'credit'  # sold on debt (mkopo): the customer pays later, by the due date
 
     receipt_no = models.CharField(max_length=20, unique=True)
     date = models.DateTimeField()
@@ -48,6 +53,15 @@ class Sale(BaseModel):
     status = models.CharField(max_length=10, choices=Status.choices)
     cancelled_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.PROTECT, related_name='+')
     cancelled_at = models.DateTimeField(null=True, blank=True)
+    # Credit sales (payment_method='credit')
+    due_date = models.DateField(null=True, blank=True)
+    credit_note = models.TextField(blank=True)  # e.g. the tender / LPO number
+    acc_approved_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.PROTECT, related_name='+')
+    acc_approved_at = models.DateTimeField(null=True, blank=True)
+    gm_approved_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.PROTECT, related_name='+')
+    gm_approved_at = models.DateTimeField(null=True, blank=True)
+    reject_reason = models.TextField(blank=True)
+    rejected_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.PROTECT, related_name='+')
 
     class Meta:
         ordering = ['-date']
@@ -60,3 +74,26 @@ class SaleItem(models.Model):
     qty = models.DecimalField(max_digits=12, decimal_places=2)
     price = models.PositiveBigIntegerField()  # selling price actually charged (may differ from list price)
     cost = models.PositiveBigIntegerField(default=0)  # buy price at the time of sale, for profit reports
+
+
+class DebtPayment(BaseModel):
+    """Money a customer paid towards a credit sale, on any day, and where it went."""
+
+    class Method(models.TextChoices):
+        CASH = 'cash'  # paid at the shop: goes into that day's cash, then the bank or safe at closing
+        BANK = 'bank'  # paid into the company bank account (slip)
+        MOBILE = 'mobile'  # paid to the company Lipa Namba
+
+    code = models.CharField(max_length=20, unique=True)
+    sale = models.ForeignKey(Sale, on_delete=models.PROTECT, related_name='payments')
+    branch = models.ForeignKey('org.Branch', on_delete=models.PROTECT, related_name='debt_payments')
+    date = models.DateTimeField()
+    amount = models.PositiveBigIntegerField()
+    method = models.CharField(max_length=10, choices=Method.choices)
+    reference = models.CharField(max_length=60, blank=True)
+    receipt = models.FileField(upload_to='debt-payments/', blank=True, null=True)
+    note = models.CharField(max_length=200, blank=True)
+    recorded_by = models.ForeignKey(User, on_delete=models.PROTECT, related_name='+')
+
+    class Meta:
+        ordering = ['-date']

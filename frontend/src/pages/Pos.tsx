@@ -12,9 +12,9 @@ import { toastError } from '@/lib/errors'
 import { AttachmentLink, AttachmentPicker, type Attachment } from '@/components/AttachmentPicker'
 import { loc } from '@/i18n'
 import type { PaymentMethod, Sale } from '@/data/types'
-import { cn, fmtDateTime, num, tzs } from '@/lib/utils'
+import { cn, fmtDateTime, isoDay, num, tzs } from '@/lib/utils'
 
-const METHODS: PaymentMethod[] = ['cash', 'mpesa', 'tigopesa', 'airtel', 'bank']
+const METHODS: PaymentMethod[] = ['cash', 'mpesa', 'tigopesa', 'airtel', 'bank', 'credit']
 
 export default function Pos() {
   const { t } = useTranslation()
@@ -38,6 +38,8 @@ export default function Pos() {
   const [method, setMethod] = useState<PaymentMethod>('cash')
   const [reference, setReference] = useState('')
   const [customerId, setCustomerId] = useState('')
+  const [dueDate, setDueDate] = useState('')
+  const [creditNote, setCreditNote] = useState('')
   const [newCust, setNewCust] = useState(false)
   const [confirm, setConfirm] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -93,6 +95,8 @@ export default function Pos() {
     setMethod('cash')
     setReference('')
     setCustomerId('')
+    setDueDate('')
+    setCreditNote('')
     setAttach(null)
   }
 
@@ -104,13 +108,17 @@ export default function Pos() {
       items: lines.map((l) => ({ productId: l.productId, qty: l.qty, price: l.price })),
       discount: disc,
       paymentMethod: method,
-      reference: method === 'cash' ? '' : reference,
+      reference: method === 'cash' || method === 'credit' ? '' : reference,
       status,
+      ...(method === 'credit' ? { dueDate, creditNote: creditNote.trim() } : {}),
       attachmentFile: attach?.url ?? null,
     })
     setCartOpen(false)
     if (status === 'draft') {
       toast.success(t('sales.drafted', { receipt: sale.receiptNo }))
+      reset()
+    } else if (sale.status === 'credit_acc') {
+      toast.success(t('debts.sentForApproval', { receipt: sale.receiptNo }))
       reset()
     } else {
       toast.success(t('sales.completed', { receipt: sale.receiptNo }))
@@ -267,7 +275,13 @@ export default function Pos() {
             <Button variant="secondary" icon={FileText} disabled={!lines.length || saving} loading={saving} onClick={saveDraft}>
               {t('sales.saveDraft')}
             </Button>
-            <Button variant="success" size="lg" icon={CheckCircle2} disabled={!lines.length || discError || lines.some((l) => !l.price)} onClick={() => setConfirm(true)}>
+            <Button
+              variant="success"
+              size="lg"
+              icon={CheckCircle2}
+              disabled={!lines.length || discError || lines.some((l) => !l.price) || (method === 'credit' && (!customerId || !dueDate))}
+              onClick={() => setConfirm(true)}
+            >
               {t('sales.complete')} · {tzs(total)}
             </Button>
           </>
@@ -392,7 +406,18 @@ export default function Pos() {
                   )
                 })}
               </div>
-              {method !== 'cash' && (
+              {method === 'credit' && (
+                <div className="mt-2 space-y-2 rounded-lg border border-amber-200 bg-amber-50/60 p-2.5">
+                  <p className="text-[12px] text-amber-900">{t('debts.posHelp')}</p>
+                  {!customerId && <p className="text-[12px] font-semibold text-red-600">{t('debts.needCustomer')}</p>}
+                  <label className="block text-[12px] font-medium text-slate-700">
+                    {t('debts.dueDate')} <span className="text-red-500">*</span>
+                    <Input type="date" className="mt-1 h-9" value={dueDate} min={isoDay(new Date())} onChange={(e) => setDueDate(e.target.value)} />
+                  </label>
+                  <Input className="h-9" value={creditNote} maxLength={200} onChange={(e) => setCreditNote(e.target.value)} placeholder={t('debts.notePh')} />
+                </div>
+              )}
+              {method !== 'cash' && method !== 'credit' && (
                 <Input className="mt-2 h-9" value={reference} onChange={(e) => setReference(e.target.value.toUpperCase())} placeholder={`${t('sales.reference')} · ${t('sales.referencePh')}`} />
               )}
             </div>
@@ -413,7 +438,11 @@ export default function Pos() {
         onConfirm={() => record('completed')}
         tone="success"
         title={t('sales.completeTitle')}
-        message={t('sales.completeText', { total: tzs(total), method: t(`payment.${method}`) })}
+        message={
+          method === 'credit'
+            ? t('debts.confirmText', { total: tzs(total), customer: L.customer(customerId)?.name ?? '', due: dueDate })
+            : t('sales.completeText', { total: tzs(total), method: t(`payment.${method}`) })
+        }
         confirmLabel={t('sales.complete')}
       />
 

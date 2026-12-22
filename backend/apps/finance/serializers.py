@@ -108,12 +108,12 @@ class DailyClosingSerializer(serializers.ModelSerializer):
     class Meta:
         model = DailyClosing
         fields = [
-            'id', 'branch_id', 'day', 'status', 'remarks', 'total', 'expense_total', 'bank', 'lipa_namba', 'cash_on_hand',
+            'id', 'branch_id', 'day', 'status', 'remarks', 'total', 'expense_total', 'bank', 'lipa_namba', 'credit', 'debt_cash', 'cash_on_hand',
             'deposited', 'deposit_reference', 'deposit_slip_file', 'deposit_slip_url', 'kept_in_safe',
             'submitted_by', 'submitted_at', 'verified_by', 'verified_at',
             'reject_reason', 'reject_evidence_url', 'rejected_by', 'rejected_at', 'resolve_note', 'resolved_by', 'resolved_at',
         ]
-        read_only_fields = ['id', 'status', 'reject_reason', 'rejected_at', 'resolve_note', 'resolved_at', 'total', 'expense_total', 'bank', 'lipa_namba', 'cash_on_hand', 'submitted_at', 'verified_at']
+        read_only_fields = ['id', 'status', 'reject_reason', 'rejected_at', 'resolve_note', 'resolved_at', 'total', 'expense_total', 'bank', 'lipa_namba', 'credit', 'debt_cash', 'cash_on_hand', 'submitted_at', 'verified_at']
 
     def get_deposit_slip_url(self, obj):
         return obj.deposit_slip.url if obj.deposit_slip else None

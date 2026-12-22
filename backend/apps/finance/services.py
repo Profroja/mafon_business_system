@@ -35,14 +35,20 @@ def day_money(branch, day: date) -> dict:
     from apps.sales.models import Sale
 
     # __date lookups use the active time zone (Africa/Dar_es_Salaam), so "day" is the local calendar day
+    from apps.sales.models import DebtPayment
+
     sales = Sale.objects.filter(branch=branch, status=Sale.Status.COMPLETED, date__date=day)
-    total = bank = lipa = 0
+    total = bank = lipa = credit = 0
     for s in sales.only('total', 'payment_method'):
         total += s.total
         if s.payment_method == 'bank':
             bank += s.total
         elif s.payment_method in LIPA_NAMBA:
             lipa += s.total
+        elif s.payment_method == Sale.Payment.CREDIT:
+            credit += s.total  # sold on debt: no money came in today
+    # Debt paid in cash at the shop today joins the day's cash
+    debt_cash = sum(DebtPayment.objects.filter(branch=branch, date__date=day, method=DebtPayment.Method.CASH).values_list('amount', flat=True))
     # Only approved expenses paid out of the day's cash count; pending ones wait for the manager's decision,
     # and expenses paid from the safe lower the safe instead
     expense_total = sum(
@@ -55,7 +61,9 @@ def day_money(branch, day: date) -> dict:
         'expense_total': expense_total,
         'bank': bank,
         'lipa_namba': lipa,
-        'cash_on_hand': total - expense_total - bank - lipa,
+        'credit': credit,
+        'debt_cash': debt_cash,
+        'cash_on_hand': total - credit - expense_total - bank - lipa + debt_cash,
     }
 
 
