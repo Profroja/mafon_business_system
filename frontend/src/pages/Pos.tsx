@@ -14,7 +14,7 @@ import { loc } from '@/i18n'
 import type { PaymentMethod, Sale } from '@/data/types'
 import { cn, fmtDateTime, isoDay, num, tzs } from '@/lib/utils'
 
-const METHODS: PaymentMethod[] = ['cash', 'mpesa', 'tigopesa', 'airtel', 'bank', 'credit']
+const METHODS: PaymentMethod[] = ['cash', 'mpesa', 'tigopesa', 'airtel', 'bank']
 
 export default function Pos() {
   const { t } = useTranslation()

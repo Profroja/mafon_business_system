@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { AlertTriangle, Banknote, Check, Clock, Eye, FileClock, HandCoins, Trash2, Wallet, X } from 'lucide-react'
+import { AlertTriangle, Banknote, Check, Clock, Eye, FileClock, HandCoins, Plus, Trash2, Wallet, X } from 'lucide-react'
 import { AmountInput, Button, Field, Input, PageHeader } from '@/components/ui/primitives'
 import { Panel, StatTile } from '@/components/ui/Panel'
 import { DataTable, type Column } from '@/components/ui/DataTable'
@@ -12,6 +12,7 @@ import { ReasonDialog } from '@/components/EditLog'
 import { useReceiptViewer } from '@/components/ReceiptViewer'
 import { AttachmentPicker, type Attachment } from '@/components/AttachmentPicker'
 import { ExportMenu } from '@/components/ExportMenu'
+import { NewDebtWizard } from '@/components/NewDebtWizard'
 import { useData } from '@/store/data'
 import { companyWide, useCurrentUser, useScopeBranch } from '@/store/session'
 import { confirmAlert, toast } from '@/lib/alert'
@@ -58,11 +59,14 @@ export default function Debts() {
   const [q, setQ] = useState('')
   const [paying, setPaying] = useState<Row | null>(null)
   const [viewing, setViewing] = useState<Row | null>(null)
+  const [creating, setCreating] = useState(false)
   const [receiptBtn, receiptViewer] = useReceiptViewer()
   const today = isoDay(new Date())
   const wide = companyWide(user.role)
   const branchId = scope ?? (wide && branch !== 'all' ? branch : null)
   const canPay = user.role === 'accountant' || user.role === 'branch_manager' || user.role === 'sales'
+  // the branch records a new debt (goods leave its store after approval)
+  const canCreate = (user.role === 'branch_manager' || user.role === 'sales') && !!user.branchId
 
   const all = useMemo<Row[]>(() => {
     return sales
@@ -326,7 +330,20 @@ export default function Debts() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title={t('debts.title')} subtitle={t('debts.subtitle')} actions={<ExportMenu build={buildDoc} />} />
+      <PageHeader
+        title={t('debts.title')}
+        subtitle={t('debts.subtitle')}
+        actions={
+          <>
+            <ExportMenu build={buildDoc} />
+            {canCreate && (
+              <Button icon={Plus} onClick={() => setCreating(true)}>
+                {t('debts.w.newDebt')}
+              </Button>
+            )}
+          </>
+        }
+      />
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 xl:grid-cols-4">
         <StatTile tone="rose" icon={Wallet} label={t('debts.outstanding')} value={tzs(outstanding)} foot={t('debts.outstandingFoot', { n: live.filter((r) => r.balance > 0).length })} />
@@ -391,6 +408,7 @@ export default function Debts() {
         />
       </Panel>
 
+      {creating && <NewDebtWizard onClose={() => setCreating(false)} />}
       {paying && <PaymentModal row={paying} onClose={() => setPaying(null)} />}
       {viewing && <DebtView row={viewing} onClose={() => setViewing(null)} />}
       {rejecting && (
