@@ -1214,6 +1214,13 @@ const en: Dict = {
       short: 'This account has only TZS {{amount}}.',
     },
   },
+  appError: {
+    title: 'Something went wrong',
+    text: 'Sorry, this page could not open. Press reload to try again.',
+    updatedTitle: 'The system was updated',
+    updatedText: 'A new version of the system is ready. Reloading…',
+    reload: 'Reload',
+  },
   errors: {
     account_short: 'Not enough money in the account: only TZS {{available}}.',
     safe_short: 'The safe at {{branch}} only has TZS {{available}}.',

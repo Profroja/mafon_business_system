@@ -1212,6 +1212,13 @@ const sw = {
       short: 'Akaunti hii ina TZS {{amount}} tu.',
     },
   },
+  appError: {
+    title: 'Kuna tatizo limetokea',
+    text: 'Samahani, ukurasa haukufunguka. Bonyeza kupakia upya.',
+    updatedTitle: 'Mfumo umesasishwa',
+    updatedText: 'Toleo jipya la mfumo limewekwa. Tunapakia upya…',
+    reload: 'Pakia Upya',
+  },
   errors: {
     account_short: 'Akaunti haina pesa za kutosha: TZS {{available}} tu zipo.',
     safe_short: 'Pesa iliyopo sefu ya {{branch}} ni TZS {{available}} tu.',

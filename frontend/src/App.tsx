@@ -1,5 +1,6 @@
 import { lazy, Suspense, type ReactNode } from 'react'
 import { createBrowserRouter, Navigate, RouterProvider } from 'react-router'
+import { RouteError } from './components/RouteError'
 import { Loader2 } from 'lucide-react'
 import { AppLayout, RequireAccess } from './components/layout/AppLayout'
 import Login from './pages/Login'
@@ -34,10 +35,11 @@ const page = (key: NavKey, el: ReactNode) => (
 )
 
 const router = createBrowserRouter([
-  { path: '/login', element: <Login /> },
+  { path: '/login', element: <Login />, errorElement: <RouteError /> },
   {
     path: '/',
     element: <AppLayout />,
+    errorElement: <RouteError />,
     children: [
       { index: true, element: page('dashboard', <Dashboard />) },
       { path: 'pos', element: page('pos', <Pos />) },
