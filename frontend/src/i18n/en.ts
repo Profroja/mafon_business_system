@@ -594,6 +594,9 @@ const en: Dict = {
     atMain: 'At Main Store: {{n}}',
   },
   transfers: {
+    addToList: 'Add to List',
+    addOne: 'Add at least one product to the list.',
+    inList: '{{n}} products in this transfer',
     buyEach: 'Buying (each)',
     sellEach: 'Selling (each)',
     buyTotal: 'Total Buying',

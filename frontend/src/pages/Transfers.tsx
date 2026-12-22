@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ArrowRight, PackageCheck, Plus, Truck, X } from 'lucide-react'
+import { ArrowRight, PackageCheck, Plus, Trash2, Truck, X } from 'lucide-react'
 import { ArrowLeftRight as HdrArrowLeftRight } from 'lucide-react'
 import { toast } from '@/lib/alert'
 import { fieldErrors, toastError } from '@/lib/errors'
@@ -311,6 +311,8 @@ function NewTransferModal({ onClose }: { onClose: () => void }) {
   const [to, setTo] = useState(branches.find((b) => b.id !== from)?.id ?? '')
   const [productId, setProductId] = useState('')
   const [qty, setQty] = useState('')
+  // products already added to this transfer
+  const [lines, setLines] = useState<{ productId: string; qty: number }[]>([])
   const [note, setNote] = useState('')
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [saving, setSaving] = useState(false)
@@ -322,23 +324,46 @@ function NewTransferModal({ onClose }: { onClose: () => void }) {
       .filter((x) => x.fromBranchId === from && (x.status === 'pending' || x.status === 'approved'))
       .reduce((a, x) => a + x.items.filter((i) => i.productId === id).reduce((b, i) => b + i.qty, 0), 0)
   const stockAt = (id: string) => Math.max(0, onHand(id) - reserved(id))
-  const offered = products.filter((p) => stockAt(p.id) > 0)
-  const available = productId ? stockAt(productId) : 0
+  const inList = (id: string) => lines.find((l) => l.productId === id)?.qty ?? 0
+  const offered = products.filter((p) => stockAt(p.id) - inList(p.id) > 0)
+  const available = productId ? stockAt(productId) - inList(productId) : 0
   const held = productId ? reserved(productId) : 0
   const product = products.find((p) => p.id === productId)
 
-  const save = async () => {
+  /** check the picked product and quantity; returns the line, or sets the errors */
+  const picked = () => {
     const e: Record<string, string> = {}
-    if (from === to) e.to = t('validation.sameBranch')
     if (!productId) e.product = t('validation.required')
     const n = Number(qty)
     if (!(n > 0)) e.qty = t('validation.positive')
     else if (n > available) e.qty = t('validation.exceedsStock', { n: available })
     setErrors(e)
+    return Object.keys(e).length ? null : { productId, qty: n }
+  }
+  const addLine = () => {
+    const l = picked()
+    if (!l) return
+    setLines((ls) => (ls.some((x) => x.productId === l.productId) ? ls.map((x) => (x.productId === l.productId ? { ...x, qty: x.qty + l.qty } : x)) : [...ls, l]))
+    setProductId('')
+    setQty('')
+  }
+
+  const save = async () => {
+    // a product picked but not yet added to the list goes too
+    let items = lines
+    if (productId || qty) {
+      const l = picked()
+      if (!l) return
+      items = [...lines.filter((x) => x.productId !== l.productId), { productId: l.productId, qty: l.qty + inList(l.productId) }]
+    }
+    const e: Record<string, string> = {}
+    if (from === to) e.to = t('validation.sameBranch')
+    if (!items.length) e.product = t('transfers.addOne')
+    setErrors(e)
     if (Object.keys(e).length) return
     setSaving(true)
     try {
-      const tr = await addTransfer({ fromBranchId: from, toBranchId: to, items: [{ productId, qty: n }], note: note.trim() })
+      const tr = await addTransfer({ fromBranchId: from, toBranchId: to, items, note: note.trim() })
       toast.success(t(tr.status === 'shipped' ? 'transfers.sent' : 'transfers.submitted', { code: tr.code }))
       onClose()
     } catch (err) {
@@ -376,6 +401,7 @@ function NewTransferModal({ onClose }: { onClose: () => void }) {
                 const v = e.target.value
                 setFrom(v)
                 setProductId('')
+                setLines([])
                 if (to === v) setTo(branches.find((b) => b.id !== v)?.id ?? '')
               }}
             >
@@ -417,9 +443,50 @@ function NewTransferModal({ onClose }: { onClose: () => void }) {
             options={offered.map((p) => ({ value: p.id, label: p.name, hint: num(stockAt(p.id)), keywords: p.sku }))}
           />
         </Field>
-        <Field label={t('transfers.qty')} required error={errors.qty}>
-          <AmountInput decimals value={qty} onValueChange={setQty} placeholder="0" invalid={!!errors.qty} className="tabular" />
-        </Field>
+        <div className="flex items-end gap-2">
+          <Field label={t('transfers.qty')} required error={errors.qty} className="flex-1">
+            <AmountInput decimals value={qty} onValueChange={setQty} placeholder="0" invalid={!!errors.qty} className="tabular" />
+          </Field>
+          <Button variant="outline" icon={Plus} onClick={addLine} className={errors.qty ? 'mb-6' : ''}>
+            {t('transfers.addToList')}
+          </Button>
+        </div>
+        {lines.length > 0 && (
+          <div className="overflow-x-auto rounded-xl border border-line">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="bg-slate-50 text-left text-[12px] font-semibold text-slate-700">
+                  <th className="px-3 py-2">#</th>
+                  <th className="px-3 py-2">{t('transfers.product')}</th>
+                  <th className="px-3 py-2 text-right">{t('transfers.qty')}</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {lines.map((l, i) => (
+                  <tr key={l.productId}>
+                    <td className="px-3 py-2 text-slate-500">{i + 1}</td>
+                    <td className="px-3 py-2 font-medium text-slate-900">{L.product(l.productId)?.name}</td>
+                    <td className="tabular px-3 py-2 text-right">
+                      {num(l.qty)} <span className="text-xs text-slate-400">{loc(L.unit(L.product(l.productId)?.unitId ?? '')?.name).toLowerCase()}</span>
+                    </td>
+                    <td className="px-2 text-right">
+                      <button
+                        type="button"
+                        className="cursor-pointer text-slate-400 hover:text-red-600"
+                        aria-label={t('common.delete')}
+                        onClick={() => setLines((ls) => ls.filter((x) => x.productId !== l.productId))}
+                      >
+                        <Trash2 className="size-4" />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="border-t border-line bg-slate-50 px-3 py-2 text-xs text-slate-500">{t('transfers.inList', { n: lines.length })}</p>
+          </div>
+        )}
         <Field label={t('transfers.note')}>
           <Textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder={t('transfers.notePh')} className="min-h-[64px]" />
         </Field>

@@ -592,6 +592,9 @@ const sw = {
     atMain: 'Ipo Stoo Kuu: {{n}}',
   },
   transfers: {
+    addToList: 'Ongeza kwenye Orodha',
+    addOne: 'Ongeza angalau bidhaa moja kwenye orodha.',
+    inList: 'Bidhaa {{n}} kwenye uhamisho huu',
     buyEach: 'Kununua (kimoja)',
     sellEach: 'Kuuza (kimoja)',
     buyTotal: 'Jumla Kununua',
