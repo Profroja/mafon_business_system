@@ -2,8 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Navigate, Outlet, useLocation, useNavigate } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { Loader2, ShieldAlert } from 'lucide-react'
-import { confirmAlert, toast } from '@/lib/alert'
-import { useRegisterSW } from 'virtual:pwa-register/react'
+import { toast } from '@/lib/alert'
 import { Sidebar } from './Sidebar'
 import { Topbar } from './Topbar'
 import { ConfirmDialog } from '../ui/overlays'
@@ -23,14 +22,6 @@ export function AppLayout() {
   useEffect(() => {
     window.scrollTo(0, 0)
   }, [location.pathname])
-
-  const { needRefresh: [needRefresh], updateServiceWorker } = useRegisterSW()
-  useEffect(() => {
-    if (needRefresh)
-      void confirmAlert({ title: t('pwa.updateTitle'), text: t('pwa.updateText'), confirmLabel: t('pwa.reload') }).then((ok) => {
-        if (ok) void updateServiceWorker(true)
-      })
-  }, [needRefresh, t, updateServiceWorker])
 
   if (status === 'checking') return <FullScreenLoader />
   if (!user) return <Navigate to="/login" replace state={{ from: location.pathname }} />

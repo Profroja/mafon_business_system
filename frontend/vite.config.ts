@@ -10,7 +10,9 @@ export default defineConfig({
     react(),
     tailwindcss(),
     VitePWA({
-      registerType: 'prompt',
+      // no offline cache: a normal refresh always loads the newest version (this also removes the old service worker)
+      selfDestroying: true,
+      registerType: 'autoUpdate',
       includeAssets: ['favicon.svg', 'apple-touch-icon.png'],
       manifest: {
         name: 'Mafon Tanzania – Mfumo wa Usimamizi',
