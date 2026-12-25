@@ -25,8 +25,8 @@ import { useTranslation } from 'react-i18next'
 import { Badge, Button, EmptyState, type Tone } from './ui/primitives'
 import { useCurrentUser } from '@/store/session'
 import { useData } from '@/store/data'
-import type { Expense, PaymentMethod, Product, Role, Sale, TransferStatus } from '@/data/types'
-import { cn } from '@/lib/utils'
+import type { Expense, PaymentMethod, Product, Role, Sale, SplitPart, TransferStatus } from '@/data/types'
+import { cn, num } from '@/lib/utils'
 
 const categoryIcons: Record<string, LucideIcon> = {
   hammer: Hammer,
@@ -136,7 +136,7 @@ export function PaidFromPill({ from }: { from: Expense['paidFrom'] }) {
   )
 }
 
-const payIcon: Record<PaymentMethod, LucideIcon> = { cash: Banknote, mpesa: Smartphone, tigopesa: Smartphone, airtel: Smartphone, bank: Building2, credit: FileClock }
+const payIcon: Record<PaymentMethod, LucideIcon> = { cash: Banknote, mpesa: Smartphone, tigopesa: Smartphone, airtel: Smartphone, bank: Building2, credit: FileClock, split: Layers }
 const payColor: Record<PaymentMethod, string> = {
   cash: 'text-emerald-600',
   mpesa: 'text-red-600',
@@ -144,10 +144,21 @@ const payColor: Record<PaymentMethod, string> = {
   airtel: 'text-rose-600',
   bank: 'text-navy-700',
   credit: 'text-amber-600',
+  split: 'text-violet-600',
 }
-export function PaymentLabel({ method }: { method: PaymentMethod }) {
+export function PaymentLabel({ method, splits }: { method: PaymentMethod; splits?: SplitPart[] }) {
   const { t } = useTranslation()
   const Icon = payIcon[method]
+  if (method === 'split' && splits?.length)
+    return (
+      <span className="inline-flex flex-col gap-0.5 text-slate-700">
+        <span className="inline-flex items-center gap-1.5">
+          <Icon className={cn('size-4', payColor.split)} />
+          {t('payment.split')}
+        </span>
+        <span className="text-[11.5px] whitespace-nowrap text-slate-500">{splits.map((p) => `${t(`payment.${p.method}`)} ${num(p.amount)}`).join(' + ')}</span>
+      </span>
+    )
   return (
     <span className="inline-flex items-center gap-1.5 text-slate-700">
       <Icon className={cn('size-4', payColor[method])} />

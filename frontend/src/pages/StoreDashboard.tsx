@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ArrowLeftRight, ArrowRight, Boxes, Package, PackageCheck, PackageX, Plus, Search, TriangleAlert, Warehouse, BadgeDollarSign } from 'lucide-react'
+import { ArrowLeftRight, ArrowRight, Boxes, Package, PackageX, Plus, Search, TriangleAlert, Warehouse } from 'lucide-react'
 import { useNavigate } from 'react-router'
 import { Button, Input, Select } from '@/components/ui/primitives'
 import { Panel, Pill, StatTile, pt } from '@/components/ui/Panel'
@@ -9,7 +9,7 @@ import { StockBadge, StoreTypeTag, TransferBadge, stockState, useLookups, NoBran
 import { useData, branchMin } from '@/store/data'
 import { abilities, canWrite, useCurrentUser, useScopeBranch } from '@/store/session'
 import { loc } from '@/i18n'
-import { cn, fmtDate, num, tzs } from '@/lib/utils'
+import { cn, fmtDate, num } from '@/lib/utils'
 import { stockFigures, type Product } from '@/data/types'
 import { AddQuantityModal } from '@/components/AddQuantityModal'
 
@@ -134,17 +134,9 @@ export default function StoreDashboard() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-3 min-[480px]:grid-cols-2 md:grid-cols-3 2xl:grid-cols-6">
+      <div className="grid grid-cols-1 gap-3 min-[480px]:grid-cols-2 md:grid-cols-4">
         <StatTile tone="blue" icon={Package} label={t('inventory.totalProducts')} value={num(products.length)} foot={t('inventory.categoriesCount', { n: categories.length })} />
         <StatTile tone="violet" icon={Boxes} label={t('inventory.totalUnits')} value={num(kpi.units)} />
-        <StatTile tone="teal" icon={PackageCheck} label={t('inventory.stockValueBuy')} value={tzs(kpi.value)} foot={t('inventory.atCost')} />
-        <StatTile
-          tone="green"
-          icon={BadgeDollarSign}
-          label={t('inventory.stockValueSell')}
-          value={tzs(kpi.sellValue)}
-          foot={t('inventory.expectedProfit', { amount: tzs(kpi.sellValue - kpi.value) })}
-        />
         <StatTile tone="orange" icon={TriangleAlert} label={t('inventory.lowItems')} value={num(kpi.low)} />
         <StatTile tone="rose" icon={PackageX} label={t('inventory.outOfStock')} value={num(kpi.out)} />
       </div>

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ArrowRight, PackageCheck, Plus, Trash2, Truck, X } from 'lucide-react'
+import { ArrowRight, PackageCheck, Plus, Trash2, TriangleAlert, Truck, X } from 'lucide-react'
 import { ArrowLeftRight as HdrArrowLeftRight } from 'lucide-react'
 import { toast } from '@/lib/alert'
 import { fieldErrors, toastError } from '@/lib/errors'
@@ -11,10 +11,10 @@ import { ConfirmDialog, Drawer, Modal } from '@/components/ui/overlays'
 import { SearchSelect } from '@/components/ui/SearchSelect'
 import { NoBranchesYet, TransferBadge, useLookups } from '@/components/domain'
 import { useData } from '@/store/data'
-import { canWrite, useCurrentUser, useScopeBranch } from '@/store/session'
+import { abilities, canWrite, useCurrentUser, useScopeBranch } from '@/store/session'
 import { loc } from '@/i18n'
 import type { Transfer, User } from '@/data/types'
-import { cn, fmtDate, fmtDateTime, num } from '@/lib/utils'
+import { cn, fmtDate, fmtDateTime, num, priceAt } from '@/lib/utils'
 
 type Action = 'shipped' | 'received' | 'rejected'
 
@@ -78,11 +78,13 @@ export default function Transfers() {
     )
   }
 
+  const showCost = abilities.seeCosts(user.role)
+  const showSell = abilities.seeSellPrices(user.role)
   const totals = (x: Transfer) =>
     x.items.reduce(
       (a, i) => {
         const p = L.product(i.productId)
-        return { buy: a.buy + i.qty * (p?.buyPrice ?? 0), sell: a.sell + i.qty * (p?.sellPrice ?? 0) }
+        return { buy: a.buy + i.qty * (p?.buyPrice ?? 0), sell: a.sell + i.qty * (p ? priceAt(p, x.toBranchId) : 0) }
       },
       { buy: 0, sell: 0 },
     )
@@ -134,36 +136,44 @@ export default function Transfers() {
       sortValue: (x) => x.items.reduce((a, i) => a + i.qty, 0),
     },
     // Prices: each (one item per transfer) and the whole quantity, at buying and at selling price
-    {
-      key: 'buyEach',
-      header: <TwoLine text={t('transfers.buyEach')} />,
-      align: 'right',
-      render: (x) => <span className="tabular text-slate-600">{x.items.length === 1 ? num(L.product(x.items[0].productId)?.buyPrice ?? 0) : '—'}</span>,
-      hideBelow: 'lg',
-    },
-    {
-      key: 'sellEach',
-      header: <TwoLine text={t('transfers.sellEach')} />,
-      align: 'right',
-      render: (x) => <span className="tabular text-slate-600">{x.items.length === 1 ? num(L.product(x.items[0].productId)?.sellPrice ?? 0) : '—'}</span>,
-      hideBelow: 'lg',
-    },
-    {
-      key: 'buyTotal',
-      header: <TwoLine text={t('transfers.buyTotal')} />,
-      align: 'right',
-      render: (x) => <span className="tabular font-medium text-slate-900">{num(totals(x).buy)}</span>,
-      sortValue: (x) => totals(x).buy,
-      hideBelow: '2xl',
-    },
-    {
-      key: 'sellTotal',
-      header: <TwoLine text={t('transfers.sellTotal')} />,
-      align: 'right',
-      render: (x) => <span className="tabular font-medium text-slate-900">{num(totals(x).sell)}</span>,
-      sortValue: (x) => totals(x).sell,
-      hideBelow: 'lg',
-    },
+    ...(showCost
+      ? ([
+          {
+            key: 'buyEach',
+            header: <TwoLine text={t('transfers.buyEach')} />,
+            align: 'right',
+            render: (x) => <span className="tabular text-slate-600">{x.items.length === 1 ? num(L.product(x.items[0].productId)?.buyPrice ?? 0) : '—'}</span>,
+            hideBelow: 'lg',
+          },
+          {
+            key: 'buyTotal',
+            header: <TwoLine text={t('transfers.buyTotal')} />,
+            align: 'right',
+            render: (x) => <span className="tabular font-medium text-slate-900">{num(totals(x).buy)}</span>,
+            sortValue: (x) => totals(x).buy,
+            hideBelow: '2xl',
+          },
+        ] as Column<Transfer>[])
+      : []),
+    ...(showSell
+      ? ([
+          {
+            key: 'sellEach',
+            header: <TwoLine text={t('transfers.sellEach')} />,
+            align: 'right',
+            render: (x) => <span className="tabular text-slate-600">{x.items.length === 1 ? num(priceAt(L.product(x.items[0].productId) ?? { sellPrice: 0 }, x.toBranchId)) : '—'}</span>,
+            hideBelow: 'lg',
+          },
+          {
+            key: 'sellTotal',
+            header: <TwoLine text={t('transfers.sellTotal')} />,
+            align: 'right',
+            render: (x) => <span className="tabular font-medium text-slate-900">{num(totals(x).sell)}</span>,
+            sortValue: (x) => totals(x).sell,
+            hideBelow: 'lg',
+          },
+        ] as Column<Transfer>[])
+      : []),
     { key: 'status', header: t('common.status'), render: (x) => <TransferBadge status={x.status} className="whitespace-normal" />, sortValue: (x) => x.status, className: 'max-w-32' },
     {
       key: 'act',
@@ -215,7 +225,18 @@ export default function Transfers() {
 
       {creating && <NewTransferModal onClose={() => setCreating(false)} />}
 
-      {pending && (
+      {pending && pending.action !== 'rejected' && (
+        <TransferActionModal
+          tr={pending.tr}
+          action={pending.action}
+          onClose={() => setPending(null)}
+          onDone={() => {
+            setSelectedId(null)
+            setPending(null)
+          }}
+        />
+      )}
+      {pending && pending.action === 'rejected' && (
         <ConfirmDialog
           open
           onClose={() => setPending(null)}
@@ -262,14 +283,25 @@ export default function Transfers() {
             </div>
           </div>
 
+          {selected.short && (
+            <div className="mt-4 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] text-amber-900">
+              <TriangleAlert className="mt-0.5 size-4 shrink-0" />
+              <div>
+                <p className="font-semibold">{t('transfers.shortTitle')}</p>
+                {selected.receiveNote && <p className="mt-0.5">{selected.receiveNote}</p>}
+              </div>
+            </div>
+          )}
           <ul className="mt-4 divide-y divide-slate-100 rounded-xl border border-line">
             {selected.items.map((i) => {
               const p = L.product(i.productId)
+              const got = i.receivedQty
               return (
                 <li key={i.productId} className="flex items-center justify-between gap-3 px-4 py-3">
                   <p className="text-[13px] font-medium text-slate-800">{p?.name}</p>
-                  <span className="tabular text-sm font-semibold">
+                  <span className="tabular text-right text-sm font-semibold">
                     {num(i.qty)} <span className="text-xs font-normal text-slate-500">{loc(L.unit(p?.unitId ?? '')?.name).toLowerCase()}</span>
+                    {got != null && <span className={cn('block text-[11.5px] font-medium', got < i.qty ? 'text-amber-700' : 'text-emerald-700')}>{t('transfers.receivedN', { n: num(got) })}</span>}
                   </span>
                 </li>
               )
@@ -491,6 +523,121 @@ function NewTransferModal({ onClose }: { onClose: () => void }) {
           <Textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder={t('transfers.notePh')} className="min-h-[64px]" />
         </Field>
       </div>
+    </Modal>
+  )
+}
+
+/** General Manager approves (and sets the selling price at the receiving branch), or the receiving branch confirms what arrived */
+function TransferActionModal({ tr, action, onClose, onDone }: { tr: Transfer; action: 'shipped' | 'received'; onClose: () => void; onDone: () => void }) {
+  const { t } = useTranslation()
+  const L = useLookups()
+  const user = useCurrentUser()!
+  const setStatus = useData((s) => s.setTransferStatus)
+  const ship = action === 'shipped'
+  const canPrice = ship && abilities.setPrices(user.role)
+  const [prices, setPrices] = useState<Record<string, string>>(() =>
+    Object.fromEntries(
+      tr.items.map((i) => {
+        const p = L.product(i.productId)
+        return [i.productId, p ? String(priceAt(p, tr.toBranchId) || '') : '']
+      }),
+    ),
+  )
+  const [got, setGot] = useState<Record<string, string>>(() => Object.fromEntries(tr.items.map((i) => [i.productId, String(i.qty)])))
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+  const short = !ship && tr.items.some((i) => Number(got[i.productId] || 0) < i.qty)
+  const bad = !ship && tr.items.some((i) => got[i.productId] === '' || Number(got[i.productId]) > i.qty || Number(got[i.productId]) < 0)
+  const save = async () => {
+    if (bad) return toast.error(t('transfers.receivedInvalid'))
+    if (short && note.trim().length < 3) return toast.error(t('transfers.shortNoteRequired'))
+    setBusy(true)
+    try {
+      await setStatus(
+        tr.id,
+        action,
+        ship
+          ? canPrice
+            ? { prices: tr.items.map((i) => ({ productId: i.productId, price: Number(prices[i.productId]) || 0 })).filter((x) => x.price > 0) }
+            : undefined
+          : { received: tr.items.map((i) => ({ productId: i.productId, qty: Number(got[i.productId]) })), note: note.trim() },
+      )
+      toast.success(t('transfers.updated', { code: tr.code, status: t(`transferStatus.${action}`) }))
+      onDone()
+    } catch (e) {
+      toastError(e)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      size="lg"
+      title={t(ship ? 'transfers.shipTitle' : 'transfers.receiveTitle', { code: tr.code })}
+      subtitle={`${L.branch(tr.fromBranchId)?.name} → ${L.branch(tr.toBranchId)?.name}`}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose} disabled={busy}>
+            {t('common.cancel')}
+          </Button>
+          <Button variant={ship ? 'primary' : 'success'} icon={ship ? Truck : PackageCheck} loading={busy} onClick={save}>
+            {t(ship ? 'transfers.approveShip' : 'transfers.receive')}
+          </Button>
+        </>
+      }
+    >
+      <p className="mb-3 text-[13px] text-slate-600">{t(ship ? (canPrice ? 'transfers.shipPriceHelp' : 'transfers.shipText') : 'transfers.receiveHelp')}</p>
+      <div className="overflow-x-auto rounded-xl border border-line">
+        <table className="w-full min-w-[420px] text-[13px]">
+          <thead className="bg-slate-50 text-left text-[11.5px] text-slate-500">
+            <tr>
+              <th className="px-3 py-2 font-medium">{t('stockIn.product')}</th>
+              <th className="px-3 py-2 text-right font-medium">{t(ship ? 'closing.qty' : 'transfers.sentQty')}</th>
+              {canPrice && <th className="px-3 py-2 text-right font-medium">{t('transfers.priceAt', { branch: L.branch(tr.toBranchId)?.name ?? '' })}</th>}
+              {!ship && <th className="px-3 py-2 text-right font-medium">{t('transfers.receivedQty')}</th>}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {tr.items.map((i) => {
+              const p = L.product(i.productId)
+              const less = !ship && Number(got[i.productId] || 0) < i.qty
+              return (
+                <tr key={i.productId}>
+                  <td className="px-3 py-2 font-medium text-slate-800">{p?.name}</td>
+                  <td className="tabular px-3 py-2 text-right">{num(i.qty)}</td>
+                  {canPrice && (
+                    <td className="px-3 py-1.5 text-right">
+                      <AmountInput
+                        className="tabular ml-auto h-9 w-36 text-right"
+                        value={prices[i.productId] ?? ''}
+                        onValueChange={(v) => setPrices((x) => ({ ...x, [i.productId]: v }))}
+                        placeholder="0"
+                      />
+                    </td>
+                  )}
+                  {!ship && (
+                    <td className="px-3 py-1.5 text-right">
+                      <AmountInput
+                        decimals
+                        className={cn('tabular ml-auto h-9 w-28 text-right', less && 'border-amber-400 bg-amber-50')}
+                        value={got[i.productId] ?? ''}
+                        onValueChange={(v) => setGot((x) => ({ ...x, [i.productId]: v }))}
+                      />
+                    </td>
+                  )}
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+      {short && (
+        <Field label={t('transfers.shortNote')} required className="mt-4">
+          <Textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder={t('transfers.shortNotePh')} />
+        </Field>
+      )}
     </Modal>
   )
 }

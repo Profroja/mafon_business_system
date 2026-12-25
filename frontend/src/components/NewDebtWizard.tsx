@@ -8,7 +8,7 @@ import { useData } from '@/store/data'
 import { useCurrentUser } from '@/store/session'
 import { confirmAlert, toast } from '@/lib/alert'
 import { errorMessage } from '@/lib/errors'
-import { cn, fmtDate, isoDay, num, tzs } from '@/lib/utils'
+import { cn, fmtDate, isoDay, num, priceAt, tzs } from '@/lib/utils'
 
 interface Line {
   productId: string
@@ -64,7 +64,7 @@ export function NewDebtWizard({ onClose }: { onClose: () => void }) {
   const add = (id: string) => {
     const p = products.find((x) => x.id === id)!
     setLines((ls) =>
-      ls.some((l) => l.productId === id) ? ls.map((l) => (l.productId === id ? { ...l, qty: Math.min(qtyOf(id), l.qty + 1) } : l)) : [...ls, { productId: id, qty: 1, price: p.sellPrice }],
+      ls.some((l) => l.productId === id) ? ls.map((l) => (l.productId === id ? { ...l, qty: Math.min(qtyOf(id), l.qty + 1) } : l)) : [...ls, { productId: id, qty: 1, price: priceAt(p, branchId) }],
     )
     setError('')
   }
@@ -188,7 +188,7 @@ export function NewDebtWizard({ onClose }: { onClose: () => void }) {
                 <span className="min-w-0">
                   <span className="block truncate font-medium text-slate-900">{p.name}</span>
                   <span className="text-xs text-slate-500">
-                    {tzs(p.sellPrice)} · {t('sales.available', { n: num(qtyOf(p.id)) })}
+                    {tzs(priceAt(p, branchId))} · {t('sales.available', { n: num(qtyOf(p.id)) })}
                   </span>
                 </span>
                 <Plus className="size-4 shrink-0 text-navy-600" />

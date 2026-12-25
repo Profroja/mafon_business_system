@@ -221,7 +221,7 @@ export default function Customers() {
                       </p>
                       <p className="truncate text-xs text-slate-500">{s.items.map((i) => L.product(i.productId)?.name).join(', ')}</p>
                       <div className="mt-1 flex items-center gap-2 text-xs">
-                        <PaymentLabel method={s.paymentMethod} />
+                        <PaymentLabel method={s.paymentMethod} splits={s.splits} />
                       </div>
                     </div>
                     <div className="flex flex-col items-end gap-1">

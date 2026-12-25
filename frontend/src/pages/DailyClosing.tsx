@@ -18,7 +18,7 @@ import { useReceiptViewer } from '@/components/ReceiptViewer'
 import { moneySummary } from '@/lib/moneyReports'
 import { sumMoney } from '@/lib/money'
 import type { ReportDoc } from '@/lib/report'
-import { cn, fmtDate, fmtDateTime, isoDay, num, tzs } from '@/lib/utils'
+import { cn, fmtDate, fmtDateTime, isoDay, num, saleParts, tzs } from '@/lib/utils'
 
 // 'quiet': a past day with no sales and no expenses — nothing to close
 type State = 'open' | 'submitted' | 'verified' | 'rejected' | 'resolved' | 'quiet'
@@ -286,6 +286,11 @@ export default function DailyClosing({ embedded = false, range }: { embedded?: b
                       <Badge tone={stateTone[st]} className="max-w-28 whitespace-normal">
                         {t(`closing.state.${st}`)}
                       </Badge>
+                      {r.c?.verifyNote && (
+                        <p className="mt-1 max-w-48 truncate text-[11.5px] text-emerald-700" title={r.c.verifyNote}>
+                          “{r.c.verifyNote}”
+                        </p>
+                      )}
                     </td>
                     {showActions && (
                       <td className="px-3 py-2 text-right whitespace-nowrap">
@@ -324,8 +329,8 @@ export default function DailyClosing({ embedded = false, range }: { embedded?: b
         <ReviewModal
           row={pending.row}
           onClose={() => setPending(null)}
-          onConfirm={async () => {
-            await verifyClosing(pending.row.c!.id)
+          onConfirm={async (note) => {
+            await verifyClosing(pending.row.c!.id, note)
             toast.success(t('closing.verified'))
           }}
           onReject={async (reason, evidence) => {
@@ -404,7 +409,11 @@ function CloseDayModal({
   }
 
   // how the day's sales were paid; only the cash part stays in the shop
-  const byMethod = (m: string) => row.m.sales.filter((s) => s.paymentMethod === m).reduce((a, s) => a + s.total, 0)
+  const byMethod = (m: string) =>
+    row.m.sales
+      .flatMap((s) => saleParts(s))
+      .filter((p) => p.method === m)
+      .reduce((a, p) => a + p.amount, 0)
   const lipa = (['mpesa', 'tigopesa', 'airtel'] as const).map((m) => ({ m, v: byMethod(m) })).filter((x) => x.v > 0)
   const choices: { key: CashChoice; label: string; icon: typeof Vault }[] = [
     { key: 'safe', label: t('closing.toSafe'), icon: Vault },
@@ -629,7 +638,8 @@ function ReviewModal({
 }: {
   row: Row
   onClose: () => void
-  onConfirm?: () => Promise<void>
+  /** accountant: approve, with an optional comment for the branch */
+  onConfirm?: (note: string) => Promise<void>
   /** accountant: reject with a reason and evidence */
   onReject?: (reason: string, evidence: string | null) => Promise<void>
   /** General Manager: settle a rejected day with a note */
@@ -670,10 +680,11 @@ function ReviewModal({
     }
   }
 
+  const [comment, setComment] = useState('')
   const confirm = async () => {
     setBusy(true)
     try {
-      await onConfirm?.()
+      await onConfirm?.(comment.trim())
       onClose()
     } catch (e) {
       toastError(e)
@@ -746,7 +757,7 @@ function ReviewModal({
                     <td className="px-3 py-2">
                       <div className="font-medium text-slate-800">{L.product(it.productId)?.name ?? '—'}</div>
                       <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
-                        {s.receiptNo} · <PaymentLabel method={s.paymentMethod} />
+                        {s.receiptNo} · <PaymentLabel method={s.paymentMethod} splits={s.splits} />
                         {s.reference && <span>· {s.reference}</span>}
                         {it === s.items[0] && receiptBtn(s.attachmentUrl, `${t('closing.receiptPhoto')} · ${s.receiptNo}`)}
                       </div>
@@ -885,6 +896,26 @@ function ReviewModal({
           {c.depositSlipUrl && <AttachmentLink url={c.depositSlipUrl} label={t('closing.viewSlip')} className="mt-3" />}
         </section>
       </div>
+      {c.verifyNote && (
+        <section className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50/60 p-4 text-sm">
+          <h3 className="font-semibold text-emerald-800">{t('closing.commentBy', { name: L.user(c.verifiedBy ?? '')?.name ?? '', time: c.verifiedAt ? fmtDateTime(c.verifiedAt) : '' })}</h3>
+          <p className="mt-1 whitespace-pre-line text-emerald-900">{c.verifyNote}</p>
+        </section>
+      )}
+      {onConfirm && mode === 'review' && (
+        <section className="mt-4">
+          <Field label={t('closing.comment')} hint={t('closing.commentHint')}>
+            <textarea
+              value={comment}
+              maxLength={1000}
+              onChange={(e) => setComment(e.target.value)}
+              rows={2}
+              placeholder={t('closing.commentPh')}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-navy-500 focus:outline-none"
+            />
+          </Field>
+        </section>
+      )}
       {c.rejectReason && (
         <section className="mt-4 rounded-xl border border-red-200 bg-red-50/60 p-4 text-sm">
           <h3 className="font-semibold text-red-800">{t('closing.rejectedBy', { name: L.user(c.rejectedBy ?? '')?.name ?? '', time: c.rejectedAt ? fmtDateTime(c.rejectedAt) : '' })}</h3>

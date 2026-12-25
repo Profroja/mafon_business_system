@@ -351,7 +351,7 @@ export default function Expenses() {
 
       {user.role !== 'sales' && <EditLogPanel title={t('edits.logExpenses')} logs={expenseLogs} showBranch={!scope && branch === 'all'} />}
 
-      <ExpenseForm open={formOpen} onClose={() => setFormOpen(false)} />
+      <NewExpensesForm open={formOpen} onClose={() => setFormOpen(false)} />
       {editing && <ExpenseForm open expense={editing} closedDay={dayClosed(editing)} onClose={() => setEditing(null)} />}
       {pending?.to === 'deleted' && (
         <ReasonDialog
@@ -646,6 +646,267 @@ function ExpenseForm({ open, onClose, expense, closedDay }: { open: boolean; onC
           </div>
         )}
       </div>
+    </Modal>
+  )
+}
+
+type Src = 'takings' | 'safe' | 'both' | ''
+type ExpLine = { purpose: string; amount: string; cashPart: string; payee: string; from: Src; file: File | null }
+const blankLine = (): ExpLine => ({ purpose: '', amount: '', cashPart: '', payee: '', from: '', file: null })
+
+/** New expenses: several at once (the day's fuel, lunch, repairs...), each from the day's cash, the safe, or part from each */
+function NewExpensesForm({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { t } = useTranslation()
+  const user = useCurrentUser()!
+  const scope = useScopeBranch()
+  const branches = useData((s) => s.branches)
+  const addExpenses = useData((s) => s.addExpenses)
+  const sales = useData((s) => s.sales)
+  const allExpenses = useData((s) => s.expenses)
+  const closings = useData((s) => s.closings)
+  const remittances = useData((s) => s.remittances)
+  const money = useData((s) => s.money)
+  const L = useLookups()
+  const canApprove = abilities.approve(user.role)
+  const [date, setDate] = useState(isoDay(new Date()))
+  const [branchId, setBranchId] = useState(scope ?? user.branchId ?? branches[0]?.id ?? '')
+  const [lines, setLines] = useState<ExpLine[]>([blankLine()])
+  const [note, setNote] = useState('')
+  const [errors, setErrors] = useState<Record<string, string>>({})
+  const [busy, setBusy] = useState(false)
+
+  const dayClosed = closings.some((c) => c.branchId === branchId && c.day === date)
+  const dm = dayMoney(sales, allExpenses, date, branchId)
+  const have = { takings: dayClosed ? 0 : dm.cash + dm.debtCash - dm.expenseTotal, safe: safeBalance(closings, remittances, allExpenses, branchId, undefined, money) }
+
+  /** how much of a line comes from the day's cash and how much from the safe */
+  const parts = (l: ExpLine) => {
+    const amt = Number(l.amount) || 0
+    if (l.from === 'takings') return { cash: amt, safe: 0 }
+    if (l.from === 'safe') return { cash: 0, safe: amt }
+    if (l.from === 'both') {
+      const c = Math.min(Number(l.cashPart) || 0, amt)
+      return { cash: c, safe: amt - c }
+    }
+    return { cash: 0, safe: 0 }
+  }
+  const useCash = lines.reduce((a, l) => a + parts(l).cash, 0)
+  const useSafe = lines.reduce((a, l) => a + parts(l).safe, 0)
+  const total = lines.reduce((a, l) => a + (Number(l.amount) || 0), 0)
+
+  const set = (i: number, patch: Partial<ExpLine>) => {
+    setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)))
+    setErrors({})
+  }
+  const close = () => {
+    setLines([blankLine()])
+    setNote('')
+    setErrors({})
+    onClose()
+  }
+
+  const submit = async () => {
+    const e: Record<string, string> = {}
+    lines.forEach((l, i) => {
+      if (l.purpose.trim().length < 2) e[`p${i}`] = t('validation.required')
+      if (!(Number(l.amount) > 0)) e[`a${i}`] = t('validation.positive')
+      if (!l.from) e[`f${i}`] = t('expenses.paidFromRequired')
+      if (l.from === 'both') {
+        const c = Number(l.cashPart) || 0
+        if (!(c > 0 && c < (Number(l.amount) || 0))) e[`c${i}`] = t('expenses.splitInvalid')
+      }
+    })
+    if (useSafe > have.safe) e.total = t('expenses.safeTooLittle', { amount: num(Math.max(have.safe, 0)) })
+    setErrors(e)
+    if (Object.keys(e).length) return
+    const d = new Date(date)
+    const now = new Date()
+    d.setHours(now.getHours(), now.getMinutes())
+    setBusy(true)
+    try {
+      const items: Parameters<typeof addExpenses>[0] = []
+      for (const l of lines) {
+        const receiptFile = l.file ? await fileToDataUrl(l.file) : null
+        const base = { date: d.toISOString(), purpose: l.purpose.trim().replace(/\s+/g, ' '), branchId, payee: l.payee.trim(), note: note.trim(), receiptFile }
+        const p = parts(l)
+        if (p.cash) items.push({ ...base, amount: p.cash, paidFrom: 'takings' as const })
+        if (p.safe) items.push({ ...base, amount: p.safe, paidFrom: 'safe' as const })
+      }
+      setBusy(false)
+      let codes = ''
+      const ok = await confirmAlert({
+        title: t('expenses.confirmTitle'),
+        text: t('expenses.confirmMany', { n: lines.length, total: num(total) }),
+        rows: [
+          [t('expenses.branch'), L.branch(branchId)?.name ?? ''],
+          [t('expenses.date'), fmtDate(d.toISOString())],
+          ...lines.map((l) => {
+            const p = parts(l)
+            const src = [p.cash ? `${t('expenses.fromCash')} ${num(p.cash)}` : '', p.safe ? `${t('expenses.fromSafe')} ${num(p.safe)}` : ''].filter(Boolean).join(' + ')
+            return [l.purpose.trim(), src] as [string, string]
+          }),
+          [t('common.total'), tzs(total)],
+          ...(useCash ? ([[t('expenses.cashLeft'), tzs(have.takings - useCash)]] as [string, string][]) : []),
+          ...(useSafe ? ([[t('expenses.safeLeft'), tzs(have.safe - useSafe)]] as [string, string][]) : []),
+          ...(canApprove ? [] : ([[t('common.status'), t('expenseStatus.pending')]] as [string, string][])),
+        ],
+        confirmLabel: t('expenses.confirmSave'),
+        action: async () => {
+          const list = await addExpenses(items)
+          codes = list.map((x) => x.code).join(', ')
+        },
+        describeError: errorMessage,
+      })
+      if (!ok) return
+      toast.success(t(canApprove ? 'expenses.savedApprover' : 'expenses.saved', { code: codes }))
+      close()
+    } catch (err) {
+      toastError(err)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Modal
+      open={open}
+      onClose={close}
+      size="lg"
+      title={t('expenses.new')}
+      subtitle={t(canApprove ? 'expenses.formSub' : 'expenses.formSubApproval')}
+      footer={
+        <>
+          <Button variant="secondary" onClick={close}>
+            {t('common.cancel')}
+          </Button>
+          <Button onClick={submit} loading={busy}>
+            {lines.length > 1 ? t('expenses.saveN', { n: lines.length }) : t('common.save')}
+          </Button>
+        </>
+      }
+    >
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label={t('expenses.date')} required>
+          <Input type="date" value={date} max={isoDay(new Date())} onChange={(e) => setDate(e.target.value)} />
+        </Field>
+        <Field label={t('expenses.branch')} required>
+          <Select value={branchId} disabled={!!scope} onChange={(e) => setBranchId(e.target.value)}>
+            {branches.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      </div>
+
+      <div className="mt-4 grid grid-cols-2 gap-2 text-[12.5px]">
+        <div className={cn('rounded-lg px-3 py-2', useCash > have.takings ? 'bg-red-50 text-red-700' : 'bg-emerald-50 text-emerald-800')}>
+          <Banknote className="mr-1 inline size-3.5" />
+          {dayClosed ? t('expenses.dayClosedNoCash') : t('expenses.cashHave', { amount: num(have.takings) })}
+          {useCash > 0 && <span className="block font-semibold">{t('expenses.using', { n: num(useCash) })}</span>}
+        </div>
+        <div className={cn('rounded-lg px-3 py-2', useSafe > have.safe ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-800')}>
+          <Vault className="mr-1 inline size-3.5" />
+          {t('expenses.safeHave', { amount: num(have.safe) })}
+          {useSafe > 0 && <span className="block font-semibold">{t('expenses.using', { n: num(useSafe) })}</span>}
+        </div>
+      </div>
+      {errors.total && <p className="mt-2 text-[13px] text-red-600">{errors.total}</p>}
+
+      <div className="mt-4 space-y-3">
+        {lines.map((l, i) => {
+          const p = parts(l)
+          return (
+            <div key={i} className="rounded-xl border border-line bg-slate-50/50 p-3">
+              <div className="mb-2 flex items-center justify-between">
+                <span className="text-[12px] font-semibold tracking-wide text-slate-500 uppercase">{t('expenses.lineN', { n: i + 1 })}</span>
+                {lines.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))}
+                    className="cursor-pointer rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600"
+                    aria-label={t('common.delete')}
+                  >
+                    <Trash2 className="size-4" />
+                  </button>
+                )}
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field label={t('expenses.category')} required error={errors[`p${i}`]} className="sm:col-span-2">
+                  <Input value={l.purpose} maxLength={160} onChange={(e) => set(i, { purpose: e.target.value })} placeholder={t('expenses.purposePh')} invalid={!!errors[`p${i}`]} />
+                </Field>
+                <Field label={t('expenses.amount')} required error={errors[`a${i}`]}>
+                  <AmountInput value={l.amount} onValueChange={(v) => set(i, { amount: v })} placeholder="0" suffix="TZS" invalid={!!errors[`a${i}`]} className="tabular" />
+                </Field>
+                <Field label={t('expenses.payee')}>
+                  <Input value={l.payee} onChange={(e) => set(i, { payee: e.target.value })} placeholder={t('expenses.payeePh')} />
+                </Field>
+                <Field label={t('expenses.paidFrom')} required error={errors[`f${i}`]} className="sm:col-span-2">
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {(
+                      [
+                        ['takings', Banknote, t('expenses.fromCash')],
+                        ['safe', Vault, t('expenses.fromSafe')],
+                        ['both', Wallet, t('expenses.fromBoth')],
+                      ] as const
+                    ).map(([key, Icon, label]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => set(i, { from: key })}
+                        className={cn(
+                          'flex cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-2 py-2 text-[12.5px] font-medium transition',
+                          l.from === key
+                            ? 'border-navy-700 bg-navy-50 text-navy-900 ring-1 ring-navy-700'
+                            : errors[`f${i}`]
+                              ? 'border-red-300 bg-white'
+                              : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300',
+                        )}
+                      >
+                        <Icon className="size-4 shrink-0" />
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </Field>
+                {l.from === 'both' && (
+                  <Field label={t('expenses.cashPart')} error={errors[`c${i}`]} hint={Number(l.amount) > 0 ? t('expenses.safePart', { n: num(p.safe) }) : undefined} className="sm:col-span-2">
+                    <AmountInput value={l.cashPart} onValueChange={(v) => set(i, { cashPart: v })} placeholder="0" suffix="TZS" invalid={!!errors[`c${i}`]} className="tabular" />
+                  </Field>
+                )}
+                <Field label={t('expenses.attach')} className="sm:col-span-2">
+                  <label className="flex w-full cursor-pointer items-center gap-3 rounded-lg border border-dashed border-slate-300 bg-white px-3 py-2 text-left text-[13px] text-slate-600 hover:border-navy-300">
+                    <Paperclip className="size-4 text-navy-600" />
+                    <span className="flex-1 truncate">{l.file?.name || t('expenses.attach')}</span>
+                    <input
+                      type="file"
+                      accept="application/pdf,image/png,image/jpeg"
+                      hidden
+                      onChange={(e) => {
+                        const file = e.target.files?.[0] ?? null
+                        if (file && file.size > 5 * 1024 * 1024) return toast.error(t('expenses.fileTooBig'))
+                        set(i, { file })
+                      }}
+                    />
+                  </label>
+                </Field>
+              </div>
+            </div>
+          )
+        })}
+      </div>
+      <div className="mt-3 flex items-center justify-between gap-3">
+        <Button variant="outline" size="sm" icon={Plus} onClick={() => setLines((ls) => [...ls, blankLine()])} disabled={lines.length >= 20}>
+          {t('expenses.addAnother')}
+        </Button>
+        <span className="text-sm text-slate-600">
+          {t('common.total')}: <b className="tabular text-slate-900">{tzs(total)}</b>
+        </span>
+      </div>
+      <Field label={t('expenses.note')} className="mt-4">
+        <Textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder={t('expenses.notePh')} className="min-h-[56px]" />
+      </Field>
     </Modal>
   )
 }

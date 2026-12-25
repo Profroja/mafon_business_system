@@ -9,10 +9,11 @@ import { useData } from '@/store/data'
 import { toast } from '@/lib/alert'
 import { toastError } from '@/lib/errors'
 import { loc } from '@/i18n'
-import { cn, isoDay, num, tzs } from '@/lib/utils'
+import { cn, isoDay, num, priceAt, tzs } from '@/lib/utils'
+import { SplitPayInput, fromSplits, splitOk, toSplits, type SplitRow } from '@/components/SplitPay'
 import type { PaymentMethod, Sale } from '@/data/types'
 
-const METHODS: PaymentMethod[] = ['cash', 'mpesa', 'tigopesa', 'airtel', 'bank']
+const METHODS: PaymentMethod[] = ['cash', 'mpesa', 'tigopesa', 'airtel', 'bank', 'split']
 type Line = { productId: string; qty: string; price: string }
 
 /** General Manager / Supervisor: change a recorded sale (goods returned, wrong price...). A reason is required. */
@@ -29,6 +30,7 @@ export function EditSaleModal({ sale, onClose }: { sale: Sale; onClose: () => vo
   const [discount, setDiscount] = useState(String(sale.discount || ''))
   const [method, setMethod] = useState<PaymentMethod>(sale.paymentMethod)
   const [reference, setReference] = useState(sale.reference)
+  const [split, setSplit] = useState<SplitRow[]>(() => fromSplits(sale.splits))
   const [customerId, setCustomerId] = useState(sale.customerId ?? '')
   const [reason, setReason] = useState('')
   const [errors, setErrors] = useState<Record<string, string>>({})
@@ -56,6 +58,7 @@ export function EditSaleModal({ sale, onClose }: { sale: Sale; onClose: () => vo
       if (!(Number(l.price) > 0)) e[`p${i}`] = t('validation.positive')
     })
     if (disc > subtotal) e.discount = t('sales.exceedsDiscount')
+    if (method === 'split' && !splitOk(split, total)) e.split = t('split.mustMatch')
     if (!reasonOk(reason)) e.reason = t('edits.reasonRequired')
     setErrors(e)
     if (Object.keys(e).length) return
@@ -63,6 +66,7 @@ export function EditSaleModal({ sale, onClose }: { sale: Sale; onClose: () => vo
       JSON.stringify(lines.map((l) => [l.productId, Number(l.qty), Number(l.price)])) === JSON.stringify(sale.items.map((i) => [i.productId, i.qty, i.price])) &&
       disc === sale.discount &&
       method === sale.paymentMethod &&
+      (method !== 'split' || JSON.stringify(toSplits(split)) === JSON.stringify(sale.splits ?? [])) &&
       (method === 'cash' || reference === sale.reference) &&
       (customerId || null) === sale.customerId
     if (unchanged) return toast.error(t('edits.noChange'))
@@ -72,7 +76,8 @@ export function EditSaleModal({ sale, onClose }: { sale: Sale; onClose: () => vo
         items: lines.map((l) => ({ productId: l.productId, qty: Number(l.qty), price: Number(l.price) })),
         discount: disc,
         paymentMethod: method,
-        reference: method === 'cash' ? '' : reference.trim(),
+        reference: method === 'cash' || method === 'split' ? '' : reference.trim(),
+        ...(method === 'split' ? { splits: toSplits(split) } : {}),
         customerId: customerId || null,
         reason: reason.trim(),
       })
@@ -157,14 +162,14 @@ export function EditSaleModal({ sale, onClose }: { sale: Sale; onClose: () => vo
             value=""
             onChange={(e) => {
               const p = products.find((x) => x.id === e.target.value)
-              if (p) setLines((ls) => [...ls, { productId: p.id, qty: '1', price: String(p.sellPrice) }])
+              if (p) setLines((ls) => [...ls, { productId: p.id, qty: '1', price: String(priceAt(p, sale.branchId)) }])
             }}
             className="h-9 sm:max-w-sm"
           >
             <option value="">+ {t('edits.addProduct')}</option>
             {addable.map((p) => (
               <option key={p.id} value={p.id}>
-                {p.name} · {tzs(p.sellPrice)}
+                {p.name} · {tzs(priceAt(p, sale.branchId))}
               </option>
             ))}
           </Select>
@@ -195,7 +200,13 @@ export function EditSaleModal({ sale, onClose }: { sale: Sale; onClose: () => vo
             ))}
           </Select>
         </Field>
-        {method !== 'cash' && (
+        {method === 'split' && (
+          <div className="sm:col-span-2">
+            <SplitPayInput rows={split} onChange={setSplit} total={total} />
+            {errors.split && <p className="mt-1 text-[13px] text-red-600">{errors.split}</p>}
+          </div>
+        )}
+        {method !== 'cash' && method !== 'split' && (
           <Field label={t('sales.reference')}>
             <Input value={reference} onChange={(e) => setReference(e.target.value.toUpperCase())} placeholder={t('sales.referencePh')} />
           </Field>

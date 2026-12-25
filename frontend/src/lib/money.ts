@@ -1,6 +1,6 @@
 import type { DailyClosing, DebtPayment, Expense, MoneyTransaction, Remittance, Sale } from '@/data/types'
 import { useData } from '@/store/data'
-import { isoDay } from './utils'
+import { isoDay, saleParts } from './utils'
 
 /**
  * How the day's money splits, matching the paper books:
@@ -46,11 +46,13 @@ export function rangeMoney(sales: Sale[], expenses: Expense[], from: string, to:
   }
   const daySales = sales.filter((s) => s.status === 'completed' && within(s.date) && (!branchId || s.branchId === branchId))
   const dayExp = expenses.filter((e) => e.status === 'approved' && within(e.date) && (!branchId || e.branchId === branchId))
-  const by = (f: (s: Sale) => boolean) => daySales.filter(f).reduce((a, s) => a + s.total, 0)
-  const total = by(() => true)
-  const bank = by((s) => s.paymentMethod === 'bank')
-  const lipaNamba = by((s) => s.paymentMethod === 'mpesa' || s.paymentMethod === 'tigopesa' || s.paymentMethod === 'airtel')
-  const credit = by((s) => s.paymentMethod === 'credit')
+  // a split sale counts each part under its own method
+  const parts = daySales.flatMap((s) => saleParts(s))
+  const by = (f: (m: string) => boolean) => parts.filter((p) => f(p.method)).reduce((a, p) => a + p.amount, 0)
+  const total = daySales.reduce((a, s) => a + s.total, 0)
+  const bank = by((m) => m === 'bank')
+  const lipaNamba = by((m) => m === 'mpesa' || m === 'tigopesa' || m === 'airtel')
+  const credit = by((m) => m === 'credit')
   const cash = total - bank - lipaNamba - credit
   const dayDebts = debts.filter((d) => within(d.date) && (!branchId || d.branchId === branchId))
   const paidBy = (m: DebtPayment['method']) => dayDebts.filter((d) => d.method === m).reduce((a, d) => a + d.amount, 0)

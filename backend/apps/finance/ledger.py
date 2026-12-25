@@ -96,11 +96,12 @@ def build_entries(branch_ids: list[str] | None, until: datetime) -> list[Entry]:
             continue  # a draft that was dropped: no money ever moved
         if s.payment_method == Sale.Payment.CREDIT:
             continue  # sold on debt: money comes in later, as debt payments
-        acc = account_for_payment(s.payment_method)
-        det = {'method': s.payment_method, 'reference': s.reference}
-        _signed(out, Entry(s.date, str(s.branch_id), acc, 'sale', s.receipt_no, s.total, str(s.pk), det))
-        if s.status == Sale.Status.CANCELLED and s.cancelled_at and s.cancelled_at <= until:
-            _signed(out, Entry(s.cancelled_at, str(s.branch_id), acc, 'sale_void', s.receipt_no, -s.total, str(s.pk), det))
+        for method, amount, ref in s.parts():  # a split sale lands on each account it was paid to
+            acc = account_for_payment(method)
+            det = {'method': method, 'reference': ref}
+            _signed(out, Entry(s.date, str(s.branch_id), acc, 'sale', s.receipt_no, amount, str(s.pk), det))
+            if s.status == Sale.Status.CANCELLED and s.cancelled_at and s.cancelled_at <= until:
+                _signed(out, Entry(s.cancelled_at, str(s.branch_id), acc, 'sale_void', s.receipt_no, -amount, str(s.pk), det))
 
     # Approved expenses: money out of the till (day's cash) or the safe
     for e in scoped(Expense.objects.filter(date__lte=until, status=Expense.Status.APPROVED).order_by('date', 'created_at')):

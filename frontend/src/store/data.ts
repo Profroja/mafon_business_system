@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { del, get, patch, post } from '@/lib/api'
 import type {
+  SplitPart,
   Branch,
   Category,
   CompanySettings,
@@ -68,6 +69,7 @@ export interface NewSale {
   discount: number
   paymentMethod: PaymentMethod
   reference: string
+  splits?: SplitPart[]
   status: 'completed' | 'draft'
   /** credit sales: pay-by date and a note (tender / LPO number) */
   dueDate?: string
@@ -110,7 +112,15 @@ interface DataState {
   /** General Manager / Supervisor: change a recorded sale, with a reason */
   editSale: (
     id: string,
-    e: { items: { productId: string; qty: number; price: number }[]; discount: number; paymentMethod: PaymentMethod; reference: string; customerId: string | null; reason: string },
+    e: {
+      items: { productId: string; qty: number; price: number }[]
+      discount: number
+      paymentMethod: PaymentMethod
+      reference: string
+      splits?: SplitPart[]
+      customerId: string | null
+      reason: string
+    },
   ) => Promise<Sale>
   deleteSale: (id: string, reason: string) => Promise<void>
   editExpense: (
@@ -119,7 +129,11 @@ interface DataState {
   ) => Promise<Expense>
   addReceipt: (r: Omit<StockReceipt, 'id' | 'code' | 'receivedBy'>) => Promise<StockReceipt>
   addTransfer: (t: Pick<Transfer, 'fromBranchId' | 'toBranchId' | 'items' | 'note'>) => Promise<Transfer>
-  setTransferStatus: (id: string, status: TransferStatus) => Promise<void>
+  setTransferStatus: (id: string, status: TransferStatus, extra?: { prices?: { productId: string; price: number }[]; received?: { productId: string; qty: number }[]; note?: string }) => Promise<void>
+  /** General Manager / Accountant: buying price, default selling price and the price at each branch (0 = default) */
+  setPrices: (id: string, p: { buyPrice?: number; sellPrice?: number; branchPrices?: { branchId: string; price: number }[] }) => Promise<Product>
+  /** several expenses saved together (all or none) */
+  addExpenses: (items: Parameters<DataState['addExpense']>[0][]) => Promise<Expense[]>
   addExpense: (e: Omit<Expense, 'id' | 'code' | 'status' | 'recordedBy' | 'hasReceipt' | 'receiptUrl' | 'category'> & { receiptFile?: string | null }) => Promise<Expense>
   setExpenseStatus: (id: string, status: 'approved' | 'rejected') => Promise<void>
   addCustomer: (c: Omit<Customer, 'id' | 'createdAt'>) => Promise<Customer>
@@ -131,7 +145,7 @@ interface DataState {
   updateUser: (id: string, patch: Partial<User> & { password?: string }) => Promise<User>
   submitClosing: (c: { branchId: string; day: string; remarks: string; deposited?: number; depositReference?: string; depositSlipFile?: string | null }) => Promise<void>
   addRemittance: (r: Omit<Remittance, 'id' | 'recordedBy' | 'receiptUrl'> & { receiptFile: string }) => Promise<void>
-  verifyClosing: (id: string) => Promise<void>
+  verifyClosing: (id: string, note?: string) => Promise<void>
   rejectClosing: (id: string, reason: string, evidenceFile: string | null) => Promise<void>
   resolveClosing: (id: string, note: string) => Promise<void>
   addCount: (c: { branchId: string; lines: { productId: string; counted: number }[] }) => Promise<void>
@@ -254,8 +268,13 @@ export const useData = create<DataState>((set, getState) => ({
     if (full.status === 'shipped') await getState().refresh('stock') // the General Manager's transfer leaves at once
     return full
   },
-  setTransferStatus: async (id, status) => {
-    const tr = await post<Transfer>(`/transfers/${id}/status`, { status })
+  setPrices: async (id, p) => {
+    const product = await post<Product>(`/products/${id}/prices`, p)
+    set((s) => ({ products: upsert(s.products, product) }))
+    return product
+  },
+  setTransferStatus: async (id, status, extra) => {
+    const tr = await post<Transfer>(`/transfers/${id}/status`, { status, ...extra })
     set((s) => ({ transfers: upsert(s.transfers, tr) }))
     if (status === 'shipped' || status === 'received') await getState().refresh('stock')
   },
@@ -264,6 +283,11 @@ export const useData = create<DataState>((set, getState) => ({
     const full = await post<Expense>('/expenses', e)
     set((s) => ({ expenses: upsert(s.expenses, full) }))
     return full
+  },
+  addExpenses: async (items) => {
+    const list = await post<Expense[]>('/expenses/batch', { items })
+    set((s) => ({ expenses: list.reduce((a, e) => upsert(a, e), s.expenses) }))
+    return list
   },
   setExpenseStatus: async (id, status) => {
     const e = await post<Expense>(`/expenses/${id}/status`, { status })
@@ -320,8 +344,8 @@ export const useData = create<DataState>((set, getState) => ({
     const full = await post<DailyClosing>(`/closings/${id}/resolve`, { note })
     set((s) => ({ closings: upsert(s.closings, full) }))
   },
-  verifyClosing: async (id) => {
-    const full = await post<DailyClosing>(`/closings/${id}/verify`)
+  verifyClosing: async (id, note) => {
+    const full = await post<DailyClosing>(`/closings/${id}/verify`, { note: note ?? '' })
     set((s) => ({ closings: upsert(s.closings, full) }))
   },
   addCount: async (c) => {

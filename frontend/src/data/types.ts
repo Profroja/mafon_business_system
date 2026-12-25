@@ -71,7 +71,10 @@ export interface Product {
   categoryId: string
   unitId: string
   buyPrice: number
+  /** default selling price (0 for the storekeeper, who does not see prices) */
   sellPrice: number
+  /** selling price at a branch, by branch id; missing = the default sellPrice */
+  branchPrices?: Record<string, number>
   minStock: number
   description: string
   image: string | null
@@ -115,7 +118,14 @@ export interface Supplier {
   location: string
 }
 
-export type PaymentMethod = 'cash' | 'mpesa' | 'tigopesa' | 'airtel' | 'bank' | 'credit'
+export type PaymentMethod = 'cash' | 'mpesa' | 'tigopesa' | 'airtel' | 'bank' | 'credit' | 'split'
+
+/** one part of a sale paid with more than one method */
+export interface SplitPart {
+  method: Exclude<PaymentMethod, 'credit' | 'split'>
+  amount: number
+  reference?: string
+}
 
 export interface LineItem {
   productId: string
@@ -136,6 +146,8 @@ export interface Sale {
   total: number
   paymentMethod: PaymentMethod
   reference: string
+  /** paymentMethod 'split': the parts, adding up to the total */
+  splits?: SplitPart[]
   /** credit sales wait for the accountant (credit_acc), then the General Manager (credit_gm) */
   status: 'completed' | 'draft' | 'cancelled' | 'credit_acc' | 'credit_gm' | 'rejected'
   /** photo/PDF of the payment proof taken at the point of sale */
@@ -193,25 +205,17 @@ export interface Transfer {
   date: string
   fromBranchId: string
   toBranchId: string
-  items: { productId: string; qty: number }[]
+  /** receivedQty: what arrived, counted by the receiving branch (less than qty = short) */
+  items: { productId: string; qty: number; receivedQty?: number | null }[]
   note: string
+  receiveNote?: string
+  short?: boolean
   status: TransferStatus
   requestedBy: string
   history: { status: TransferStatus; at: string; by: string }[]
 }
 
-export type ExpenseCategory =
-  | 'rent'
-  | 'electricity'
-  | 'water'
-  | 'transport'
-  | 'salaries'
-  | 'maintenance'
-  | 'communication'
-  | 'security'
-  | 'waste'
-  | 'marketing'
-  | 'other'
+export type ExpenseCategory = 'rent' | 'electricity' | 'water' | 'transport' | 'salaries' | 'maintenance' | 'communication' | 'security' | 'waste' | 'marketing' | 'other'
 
 export interface Expense {
   id: string
@@ -267,6 +271,8 @@ export interface DailyClosing {
   submittedAt: string
   verifiedBy: string | null
   verifiedAt: string | null
+  /** the accountant's comment when approving */
+  verifyNote?: string
   /** Rejected by the accountant, with the reason and evidence; then settled by the General Manager */
   rejectReason: string
   rejectEvidenceUrl: string | null

@@ -16,7 +16,7 @@ import type { Sale } from '@/data/types'
 import { loc } from '@/i18n'
 import { dayMoney, daysBetween } from '@/lib/money'
 import { expensesTable } from '@/lib/moneyReports'
-import { cn, fmtDate, fmtDateTime, isoDay, num, tzs, tzsCompact } from '@/lib/utils'
+import { cn, fmtDate, fmtDateTime, isoDay, num, saleParts, tzs, tzsCompact } from '@/lib/utils'
 
 type Tab = 'sales' | 'money' | 'products' | 'profit'
 const TABS: { key: Tab; icon: typeof Receipt; label: string }[] = [
@@ -141,7 +141,14 @@ export default function Reports() {
       byDay.set(k, c)
     })
     const days = [...byDay.entries()].sort((a, b) => a[0].localeCompare(b[0]))
-    const pay = (['cash', 'mpesa', 'tigopesa', 'airtel', 'bank'] as const).map((m) => ({ key: m, label: t(`payment.${m}`), value: sumSales(sales.filter((s) => s.paymentMethod === m)) }))
+    const pay = (['cash', 'mpesa', 'tigopesa', 'airtel', 'bank'] as const).map((m) => ({
+      key: m,
+      label: t(`payment.${m}`),
+      value: sum(
+        sales.flatMap((s) => saleParts(s)).filter((p) => p.method === m),
+        (p) => p.amount,
+      ),
+    }))
     const units = sum(sales, (s) => sum(s.items, (i) => i.qty))
     const discounts = sum(sales, discountOf)
 
@@ -191,7 +198,7 @@ export default function Reports() {
         title: t('reports.byPayment'),
         headers: [t('sales.paymentMethod'), t('reports.txCount'), t('common.amount'), '%'],
         align: ['l', 'r', 'r', 'r'],
-        rows: pay.map((p) => [p.label, sales.filter((s) => s.paymentMethod === p.key).length, p.value, pctOf(p.value, revenue)]),
+        rows: pay.map((p) => [p.label, sales.filter((s) => saleParts(s).some((x) => x.method === p.key)).length, p.value, pctOf(p.value, revenue)]),
         foot: [t('common.total'), sales.length, revenue, revenue ? '100%' : ''],
       },
     ]

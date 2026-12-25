@@ -80,6 +80,7 @@ class DailyClosing(BaseModel):
     submitted_at = models.DateTimeField(auto_now_add=True)
     verified_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.PROTECT, related_name='+')
     verified_at = models.DateTimeField(null=True, blank=True)
+    verify_note = models.TextField(blank=True)  # the accountant's comment when approving
     # Rejected by the accountant, with the reason and the evidence
     reject_reason = models.TextField(blank=True)
     reject_evidence = models.FileField(upload_to='closing-evidence/', blank=True, null=True)

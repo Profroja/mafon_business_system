@@ -67,6 +67,30 @@ class ExpenseSerializer(serializers.ModelSerializer):
             return Expense.objects.create(code=f'EXP-{Sequence.next("expense"):04d}', recorded_by=user, **validated_data)
 
 
+def create_expenses(items: list, context) -> list:
+    """Several expenses saved together (all or none). An expense split between the day's cash and the safe
+    arrives as one item per source. The safe must cover all the safe parts together."""
+    if not items:
+        raise serializers.ValidationError({'items': 'Add at least one expense.'})
+    if len(items) > 50:
+        raise serializers.ValidationError({'items': 'At most 50 expenses at once.'})
+    checked = []
+    safe_need: dict = {}
+    for i, data in enumerate(items):
+        s = ExpenseSerializer(data=data, context=context)
+        if not s.is_valid():
+            raise serializers.ValidationError({'items': {i: s.errors}})
+        v = s.validated_data
+        if v['paid_from'] == Expense.PaidFrom.SAFE:
+            safe_need[v['branch']] = safe_need.get(v['branch'], 0) + v['amount']
+        checked.append(s)
+    for branch, need in safe_need.items():
+        assert_safe_covers(branch, need)
+    with transaction.atomic():
+        out = [s.save() for s in checked]
+    return out
+
+
 def expense_snapshot(e: Expense) -> dict:
     return {'date': e.date.isoformat(), 'purpose': e.purpose, 'amount': e.amount, 'payee': e.payee, 'note': e.note, 'paid_from': e.paid_from, 'status': e.status, 'has_receipt': bool(e.receipt)}
 
@@ -110,10 +134,10 @@ class DailyClosingSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'branch_id', 'day', 'status', 'remarks', 'total', 'expense_total', 'bank', 'lipa_namba', 'credit', 'debt_cash', 'cash_on_hand',
             'deposited', 'deposit_reference', 'deposit_slip_file', 'deposit_slip_url', 'kept_in_safe',
-            'submitted_by', 'submitted_at', 'verified_by', 'verified_at',
+            'submitted_by', 'submitted_at', 'verified_by', 'verified_at', 'verify_note',
             'reject_reason', 'reject_evidence_url', 'rejected_by', 'rejected_at', 'resolve_note', 'resolved_by', 'resolved_at',
         ]
-        read_only_fields = ['id', 'status', 'reject_reason', 'rejected_at', 'resolve_note', 'resolved_at', 'total', 'expense_total', 'bank', 'lipa_namba', 'credit', 'debt_cash', 'cash_on_hand', 'submitted_at', 'verified_at']
+        read_only_fields = ['id', 'status', 'verify_note', 'reject_reason', 'rejected_at', 'resolve_note', 'resolved_at', 'total', 'expense_total', 'bank', 'lipa_namba', 'credit', 'debt_cash', 'cash_on_hand', 'submitted_at', 'verified_at']
 
     def get_deposit_slip_url(self, obj):
         return obj.deposit_slip.url if obj.deposit_slip else None
@@ -149,7 +173,7 @@ class DailyClosingSerializer(serializers.ModelSerializer):
             raise BusinessError('This day has already been closed.', code='already_closed')
 
 
-def verify_closing(closing: DailyClosing, user) -> DailyClosing:
+def verify_closing(closing: DailyClosing, user, note: str = '') -> DailyClosing:
     if not can_verify_closing(user):
         raise BusinessError('You cannot confirm closings.', code='forbidden', status_code=403)
     if closing.status != DailyClosing.Status.SUBMITTED:
@@ -157,7 +181,8 @@ def verify_closing(closing: DailyClosing, user) -> DailyClosing:
     closing.status = DailyClosing.Status.VERIFIED
     closing.verified_by = user
     closing.verified_at = timezone.now()
-    closing.save(update_fields=['status', 'verified_by', 'verified_at', 'updated_at'])
+    closing.verify_note = (note or '').strip()[:1000]
+    closing.save(update_fields=['status', 'verified_by', 'verified_at', 'verify_note', 'updated_at'])
     return closing
 
 

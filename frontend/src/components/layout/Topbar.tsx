@@ -196,6 +196,7 @@ const notifIcon = {
   closingRejected: BookX,
   credit: FileClock,
   overdue: FileClock,
+  short: TriangleAlert,
 }
 const notifTint = {
   out: 'bg-red-50 text-red-600',
@@ -208,6 +209,7 @@ const notifTint = {
   closingRejected: 'bg-red-50 text-red-600',
   credit: 'bg-amber-50 text-amber-700',
   overdue: 'bg-red-50 text-red-600',
+  short: 'bg-amber-50 text-amber-700',
 }
 
 function NotificationBell({ open, onToggle, onClose }: { open: boolean; onToggle: () => void; onClose: () => void }) {

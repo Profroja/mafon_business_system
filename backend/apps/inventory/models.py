@@ -37,6 +37,17 @@ class Product(BaseModel):
         return f'{self.sku} {self.name}'
 
 
+class BranchPrice(models.Model):
+    """Selling price of a product at one branch (prices differ between branches). Falls back to Product.sell_price."""
+
+    product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name='branch_prices')
+    branch = models.ForeignKey('org.Branch', on_delete=models.CASCADE, related_name='prices')
+    price = models.PositiveBigIntegerField(default=0)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['product', 'branch'], name='uniq_price_product_branch')]
+
+
 class StockLevel(models.Model):
     product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name='levels')
     branch = models.ForeignKey('org.Branch', on_delete=models.CASCADE, related_name='stock')
@@ -113,6 +124,7 @@ class Transfer(BaseModel):
     note = models.TextField(blank=True)
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
     requested_by = models.ForeignKey(User, on_delete=models.PROTECT, related_name='+')
+    receive_note = models.TextField(blank=True)
 
     class Meta:
         ordering = ['-date']
@@ -122,6 +134,8 @@ class TransferItem(models.Model):
     transfer = models.ForeignKey(Transfer, on_delete=models.CASCADE, related_name='items')
     product = models.ForeignKey(Product, on_delete=models.PROTECT, related_name='+')
     qty = models.DecimalField(**QTY)
+    # what the receiving branch counted on arrival (None until received; less than qty = short)
+    received_qty = models.DecimalField(null=True, blank=True, **QTY)
 
 
 class TransferEvent(models.Model):

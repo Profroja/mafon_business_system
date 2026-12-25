@@ -3,7 +3,7 @@ from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 
-from apps.common.access import can_manage_products
+from apps.common.access import can_manage_products, sets_prices
 from apps.common.viewsets import CreateListRetrieve, ScopedViewSet
 
 from decimal import Decimal
@@ -16,7 +16,7 @@ from apps.common.viewsets import check_branch
 from .models import Product, StockCount, StockLevel, StockMovement, StockReceipt, Supplier, Transfer
 from .services import apply_stock
 from .serializers import (
-    AddStockSerializer, ProductSerializer, StockCountSerializer, StockLevelSerializer, StockReceiptSerializer,
+    AddStockSerializer, PricesSerializer, ProductSerializer, save_prices, StockCountSerializer, StockLevelSerializer, StockReceiptSerializer,
     SupplierSerializer, TransferSerializer, change_transfer_status,
 )
 
@@ -31,14 +31,28 @@ class SupplierViewSet(mixins.ListModelMixin, mixins.CreateModelMixin, mixins.Upd
 class ProductViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.CreateModelMixin, mixins.UpdateModelMixin, ScopedViewSet):
     """The catalogue is readable by every signed-in user; stock managers edit it."""
 
-    queryset = Product.objects.select_related('category', 'unit').all()
+    queryset = Product.objects.select_related('category', 'unit').prefetch_related('branch_prices').all()
     serializer_class = ProductSerializer
     write_page = 'inventory'
 
     def check_permissions(self, request):
+        if self.action == 'prices':  # the Accountant sets prices without being able to edit products
+            if not (request.user.is_authenticated and sets_prices(request.user)):
+                raise PermissionDenied()
+            return
         super().check_permissions(request)
         if request.method not in ('GET', 'HEAD', 'OPTIONS') and not can_manage_products(request.user):
             raise PermissionDenied()
+
+    @action(detail=True, methods=['post'])
+    def prices(self, request, pk=None):
+        """General Manager / Accountant: set the buying price and the selling price at each branch."""
+        s = PricesSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        product = self.get_object()
+        save_prices(product, s.validated_data)
+        product = self.get_queryset().get(pk=product.pk)
+        return Response(ProductSerializer(product, context=self.get_serializer_context()).data)
 
 
 class StockLevelViewSet(mixins.ListModelMixin, ScopedViewSet):
@@ -88,6 +102,9 @@ class StockReceiptViewSet(CreateListRetrieve, ScopedViewSet):
 
 class StatusSerializer(serializers.Serializer):
     status = serializers.CharField()
+    prices = serializers.ListField(child=serializers.DictField(), required=False)  # [{product_id, price}]
+    received = serializers.ListField(child=serializers.DictField(), required=False)  # [{product_id, qty}]
+    note = serializers.CharField(required=False, allow_blank=True, default='')
 
 
 class TransferViewSet(CreateListRetrieve, ScopedViewSet):
@@ -101,7 +118,8 @@ class TransferViewSet(CreateListRetrieve, ScopedViewSet):
     def status(self, request, pk=None):
         s = StatusSerializer(data=request.data)
         s.is_valid(raise_exception=True)
-        tr = change_transfer_status(self.get_object(), s.validated_data['status'], request.user)
+        v = s.validated_data
+        tr = change_transfer_status(self.get_object(), v['status'], request.user, prices={str(r.get('product_id')): int(r.get('price') or 0) for r in v.get('prices') or []}, received={str(r.get('product_id')): r.get('qty') for r in v.get('received') or []}, note=v['note'])
         tr = self.get_queryset().get(pk=tr.pk)
         return Response(TransferSerializer(tr, context=self.get_serializer_context()).data)
 

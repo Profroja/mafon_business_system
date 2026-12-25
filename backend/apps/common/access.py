@@ -79,7 +79,18 @@ def can_manage_products(user) -> bool:
 
 
 def sees_costs(user) -> bool:
-    return user.role != 'sales'
+    """Buying prices: General Manager, Accountant and Auditor only."""
+    return user.role in ('admin', 'accountant', 'auditor')
+
+
+def sees_sell_prices(user) -> bool:
+    """The storekeeper handles goods, not prices."""
+    return user.role != 'storekeeper'
+
+
+def sets_prices(user) -> bool:
+    """Only the General Manager and the Accountant set buying and selling prices."""
+    return user.role in ('admin', 'accountant')
 
 
 def scope_branch(user):

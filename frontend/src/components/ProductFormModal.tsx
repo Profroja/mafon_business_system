@@ -6,7 +6,7 @@ import { fieldErrors, toastError } from '@/lib/errors'
 import { AmountInput, Button, Field, Input, Select } from '@/components/ui/primitives'
 import { Modal } from '@/components/ui/overlays'
 import { useData } from '@/store/data'
-import { useCurrentUser } from '@/store/session'
+import { abilities, useCurrentUser } from '@/store/session'
 import { loc } from '@/i18n'
 import type { Product } from '@/data/types'
 import { cn, tzs } from '@/lib/utils'
@@ -30,6 +30,8 @@ type FormState = {
 export function ProductFormModal({ product, onClose }: { product?: Product; onClose: () => void }) {
   const { t } = useTranslation()
   const user = useCurrentUser()!
+  // only the General Manager and the Accountant set prices; others register the goods and the manager prices them
+  const canPrice = abilities.setPrices(user.role)
   const categories = useData((s) => s.categories)
   const units = useData((s) => s.units)
   const branches = useData((s) => s.branches)
@@ -103,8 +105,8 @@ export function ProductFormModal({ product, onClose }: { product?: Product; onCl
     if (!f.name.trim()) errs.name = t('validation.required')
     if (!f.categoryId) errs.categoryId = t('validation.required')
     if (!f.unitId) errs.unitId = t('validation.required')
-    if (!(buy > 0)) errs.buyPrice = t('validation.positive')
-    if (!(sell > 0)) errs.sellPrice = t('validation.positive')
+    if (canPrice && !(buy > 0)) errs.buyPrice = t('validation.positive')
+    if (canPrice && !(sell > 0)) errs.sellPrice = t('validation.positive')
     setErrors(errs)
     if (Object.keys(errs).length) return toast.error(t('validation.fixErrors'))
 
@@ -207,25 +209,30 @@ export function ProductFormModal({ product, onClose }: { product?: Product; onCl
             </div>
           )}
         </Field>
-        <Field label={t('inventory.buyPrice')} required error={errors.buyPrice}>
-          <AmountInput value={f.buyPrice} onValueChange={(v) => set('buyPrice', v)} placeholder="0" suffix="TZS" invalid={!!errors.buyPrice} className="tabular" />
-        </Field>
-        <Field
-          label={t('inventory.sellPrice')}
-          required
-          error={errors.sellPrice}
-          hint={sell > 0 && buy > 0 && sell < buy ? <span className="text-amber-700">{t('validation.sellBelowBuy')}</span> : undefined}
-        >
-          <AmountInput value={f.sellPrice} onValueChange={(v) => set('sellPrice', v)} placeholder="0" suffix="TZS" invalid={!!errors.sellPrice} className="tabular" />
-        </Field>
-        {buy > 0 && sell > 0 && (
-          <div className={cn('flex items-center justify-between rounded-xl px-4 py-3 text-sm sm:col-span-2', margin >= 0 ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-700')}>
-            <span>{t('product.marginLabel')}</span>
-            <span className="font-semibold">
-              {tzs(margin)} · {((margin / sell) * 100).toFixed(1)}%
-            </span>
-          </div>
+        {canPrice && (
+          <>
+            <Field label={t('inventory.buyPrice')} required error={errors.buyPrice}>
+              <AmountInput value={f.buyPrice} onValueChange={(v) => set('buyPrice', v)} placeholder="0" suffix="TZS" invalid={!!errors.buyPrice} className="tabular" />
+            </Field>
+            <Field
+              label={t('inventory.sellPrice')}
+              required
+              error={errors.sellPrice}
+              hint={sell > 0 && buy > 0 && sell < buy ? <span className="text-amber-700">{t('validation.sellBelowBuy')}</span> : undefined}
+            >
+              <AmountInput value={f.sellPrice} onValueChange={(v) => set('sellPrice', v)} placeholder="0" suffix="TZS" invalid={!!errors.sellPrice} className="tabular" />
+            </Field>
+            {buy > 0 && sell > 0 && (
+              <div className={cn('flex items-center justify-between rounded-xl px-4 py-3 text-sm sm:col-span-2', margin >= 0 ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-700')}>
+                <span>{t('product.marginLabel')}</span>
+                <span className="font-semibold">
+                  {tzs(margin)} · {((margin / sell) * 100).toFixed(1)}%
+                </span>
+              </div>
+            )}
+          </>
         )}
+        {!canPrice && <p className="rounded-xl bg-amber-50 px-4 py-3 text-[13px] text-amber-800 sm:col-span-2">{t('prices.managerSets')}</p>}
 
         {!product && canStockMain && (
           <>

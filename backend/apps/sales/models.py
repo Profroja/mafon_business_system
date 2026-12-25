@@ -37,6 +37,7 @@ class Sale(BaseModel):
         AIRTEL = 'airtel'
         BANK = 'bank'
         CREDIT = 'credit'  # sold on debt (mkopo): the customer pays later, by the due date
+        SPLIT = 'split'  # paid with more than one method, e.g. part cash and part M-Pesa (see splits)
 
     receipt_no = models.CharField(max_length=20, unique=True)
     date = models.DateTimeField()
@@ -48,6 +49,8 @@ class Sale(BaseModel):
     total = models.PositiveBigIntegerField(default=0)
     payment_method = models.CharField(max_length=10, choices=Payment.choices, default=Payment.CASH)
     reference = models.CharField(max_length=60, blank=True)
+    # payment_method='split': [{'method': 'cash', 'amount': 200000, 'reference': ''}, ...] adding up to the total
+    splits = models.JSONField(default=list, blank=True)
     # Photo or PDF of the payment proof (M-Pesa message, bank slip, written receipt), taken at the point of sale
     attachment = models.FileField(upload_to='sale-receipts/', blank=True, null=True)
     status = models.CharField(max_length=10, choices=Status.choices)
@@ -66,6 +69,12 @@ class Sale(BaseModel):
     class Meta:
         ordering = ['-date']
         indexes = [models.Index(fields=['branch', 'date'])]
+
+    def parts(self) -> list[tuple[str, int, str]]:
+        """(method, amount, reference) for each way the sale was paid."""
+        if self.payment_method == self.Payment.SPLIT:
+            return [(p['method'], int(p['amount']), p.get('reference', '')) for p in self.splits or []]
+        return [(self.payment_method, self.total, self.reference)]
 
 
 class SaleItem(models.Model):

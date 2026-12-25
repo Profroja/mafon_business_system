@@ -4,7 +4,7 @@ from django.db import models, transaction
 from django.utils import timezone
 from rest_framework import serializers
 
-from apps.common.access import sees_costs
+from apps.common.access import sees_costs, sees_sell_prices, sets_prices
 from apps.common.errors import BusinessError
 from apps.common.fields import Base64FileField
 from apps.common.models import Sequence
@@ -12,7 +12,7 @@ from apps.common.viewsets import check_branch
 from apps.org.models import Branch, Category, Unit
 
 from .models import (
-    Product, StockCount, StockCountLine, StockLevel, StockMovement, StockReceipt, StockReceiptItem,
+    BranchPrice, Product, StockCount, StockCountLine, StockLevel, StockMovement, StockReceipt, StockReceiptItem,
     Supplier, Transfer, TransferEvent, TransferItem,
 )
 from .services import apply_stock, set_stock
@@ -69,13 +69,25 @@ class ProductSerializer(serializers.ModelSerializer):
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
-        if not sees_costs(self.context['request'].user):
-            data['buy_price'] = 0  # sales staff do not see buying prices
+        user = self.context['request'].user
+        data['branch_prices'] = {str(bp.branch_id): bp.price for bp in instance.branch_prices.all()}
+        if not sees_costs(user):
+            data['buy_price'] = 0  # only the General Manager, Accountant and Auditor see buying prices
+        if not sees_sell_prices(user):
+            data['sell_price'] = 0
+            data['branch_prices'] = {}
         return data
+
+    def _keep_prices(self, validated_data):
+        # only the General Manager and the Accountant set prices; others' price fields are ignored
+        if not sets_prices(self.context['request'].user):
+            validated_data.pop('buy_price', None)
+            validated_data.pop('sell_price', None)
 
     def create(self, validated_data):
         initial = validated_data.pop('initial_stock', None)
         user = self.context['request'].user
+        self._keep_prices(validated_data)
         with transaction.atomic():
             if not validated_data.get('sku'):
                 validated_data['sku'] = next_product_code()
@@ -87,9 +99,36 @@ class ProductSerializer(serializers.ModelSerializer):
 
     def update(self, instance, validated_data):
         validated_data.pop('initial_stock', None)
+        self._keep_prices(validated_data)
         if not validated_data.get('sku'):
             validated_data.pop('sku', None)  # keep the code it already has
         return super().update(instance, validated_data)
+
+
+class PricesSerializer(serializers.Serializer):
+    """Buying price, default selling price and the selling price at each branch (0 = use the default)."""
+
+    buy_price = serializers.IntegerField(min_value=0, required=False)
+    sell_price = serializers.IntegerField(min_value=0, required=False)
+    branch_prices = serializers.ListField(child=serializers.DictField(), required=False)  # [{branch_id, price}]
+
+
+def save_prices(product: Product, data: dict):
+    with transaction.atomic():
+        fields = [f for f in ('buy_price', 'sell_price') if f in data]
+        for f in fields:
+            setattr(product, f, data[f])
+        if fields:
+            product.save(update_fields=[*fields, 'updated_at'])
+        for row in data.get('branch_prices') or []:
+            branch_id, price = row.get('branch_id'), int(row.get('price') or 0)
+            branch = Branch.objects.filter(pk=branch_id).first() if branch_id else None
+            if branch is None:
+                continue
+            if price > 0:
+                BranchPrice.objects.update_or_create(product=product, branch=branch, defaults={'price': price})
+            else:
+                BranchPrice.objects.filter(product=product, branch=branch).delete()
 
 
 class StockLevelSerializer(serializers.ModelSerializer):
@@ -189,7 +228,12 @@ class TransferSerializer(serializers.ModelSerializer):
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
-        data['items'] = [{'product_id': str(i.product_id), 'qty': float(i.qty)} for i in instance.items.all()]
+        data['items'] = [
+            {'product_id': str(i.product_id), 'qty': float(i.qty), 'received_qty': None if i.received_qty is None else float(i.received_qty)}
+            for i in instance.items.all()
+        ]
+        data['receive_note'] = instance.receive_note
+        data['short'] = any(i.received_qty is not None and i.received_qty < i.qty for i in instance.items.all())
         data['history'] = [{'status': e.status, 'at': e.at.isoformat(), 'by': str(e.by_id)} for e in instance.history.all()]
         return data
 
@@ -252,20 +296,40 @@ def _ship(tr: Transfer, user):
     TransferEvent.objects.create(transfer=tr, status=Transfer.Status.SHIPPED, by=user)
 
 
-def change_transfer_status(tr: Transfer, new_status: str, user):
+def change_transfer_status(tr: Transfer, new_status: str, user, prices: dict | None = None, received: dict | None = None, note: str = ''):
+    """prices: {product_id: selling price at the receiving branch} set by the General Manager on approval.
+    received: {product_id: quantity counted on arrival}; missing products count as fully received."""
     if new_status not in transfer_actions(tr, user):
         raise BusinessError('You cannot make this change to the transfer.', code='transfer_action_denied', status_code=403)
     with transaction.atomic():
         tr = Transfer.objects.select_for_update().get(pk=tr.pk)
         if new_status not in transfer_actions(tr, user):  # re-check after lock
             raise BusinessError('This transfer has already changed.', code='stale')
+        short = False
         for it in tr.items.select_related('product'):
+            pid = str(it.product_id)
             if new_status == 'shipped':
                 apply_stock(product=it.product, branch=tr.from_branch, change=-it.qty, reason=StockMovement.Reason.TRANSFER_OUT, ref=tr.code, user=user)
+                if prices and prices.get(pid) and sets_prices(user):
+                    BranchPrice.objects.update_or_create(product=it.product, branch=tr.to_branch, defaults={'price': int(prices[pid])})
             elif new_status == 'received':
-                apply_stock(product=it.product, branch=tr.to_branch, change=it.qty, reason=StockMovement.Reason.TRANSFER_IN, ref=tr.code, user=user)
+                raw = received.get(pid) if received else None
+                try:
+                    got = it.qty if raw is None else Decimal(str(raw))
+                except Exception:
+                    raise BusinessError("Enter the quantity received.", code="received_invalid")
+                if got < 0 or got > it.qty:
+                    raise BusinessError('The quantity received cannot be more than what was sent.', code='received_too_many')
+                it.received_qty = got
+                it.save(update_fields=['received_qty'])
+                short = short or got < it.qty
+                if got > 0:
+                    apply_stock(product=it.product, branch=tr.to_branch, change=got, reason=StockMovement.Reason.TRANSFER_IN, ref=tr.code, user=user)
+        if new_status == 'received' and short and len(note.strip()) < 3:
+            raise BusinessError('Explain why less was received.', code='short_note_required')
         tr.status = new_status
-        tr.save(update_fields=['status', 'updated_at'])
+        tr.receive_note = note.strip() if new_status == 'received' else tr.receive_note
+        tr.save(update_fields=['status', 'receive_note', 'updated_at'])
         TransferEvent.objects.create(transfer=tr, status=new_status, by=user)
     return tr
 

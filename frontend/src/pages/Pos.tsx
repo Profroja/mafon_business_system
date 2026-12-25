@@ -12,9 +12,10 @@ import { toastError } from '@/lib/errors'
 import { AttachmentLink, AttachmentPicker, type Attachment } from '@/components/AttachmentPicker'
 import { loc } from '@/i18n'
 import type { PaymentMethod, Sale } from '@/data/types'
-import { cn, fmtDateTime, isoDay, num, tzs } from '@/lib/utils'
+import { cn, fmtDateTime, isoDay, num, priceAt, tzs } from '@/lib/utils'
+import { SplitPayInput, blankSplit, splitOk, toSplits, type SplitRow } from '@/components/SplitPay'
 
-const METHODS: PaymentMethod[] = ['cash', 'mpesa', 'tigopesa', 'airtel', 'bank']
+const METHODS: PaymentMethod[] = ['cash', 'mpesa', 'tigopesa', 'airtel', 'bank', 'split']
 
 export default function Pos() {
   const { t } = useTranslation()
@@ -37,6 +38,7 @@ export default function Pos() {
   const [discount, setDiscount] = useState('')
   const [method, setMethod] = useState<PaymentMethod>('cash')
   const [reference, setReference] = useState('')
+  const [split, setSplit] = useState<SplitRow[]>(blankSplit)
   const [customerId, setCustomerId] = useState('')
   const [dueDate, setDueDate] = useState('')
   const [creditNote, setCreditNote] = useState('')
@@ -76,7 +78,10 @@ export default function Pos() {
         toast.warning(t('sales.stockLimit', { n: avail }))
         return c
       }
-      const price = products.find((p) => p.id === productId)!.sellPrice
+      const price = priceAt(
+        products.find((p) => p.id === productId)!,
+        branchId,
+      )
       return cur ? c.map((x) => (x.productId === productId ? { ...x, qty: x.qty + 1 } : x)) : [...c, { productId, qty: 1, price }]
     })
   }
@@ -94,6 +99,7 @@ export default function Pos() {
     setDiscount('')
     setMethod('cash')
     setReference('')
+    setSplit(blankSplit())
     setCustomerId('')
     setDueDate('')
     setCreditNote('')
@@ -108,7 +114,8 @@ export default function Pos() {
       items: lines.map((l) => ({ productId: l.productId, qty: l.qty, price: l.price })),
       discount: disc,
       paymentMethod: method,
-      reference: method === 'cash' || method === 'credit' ? '' : reference,
+      reference: method === 'cash' || method === 'credit' || method === 'split' ? '' : reference,
+      ...(method === 'split' ? { splits: toSplits(split) } : {}),
       status,
       ...(method === 'credit' ? { dueDate, creditNote: creditNote.trim() } : {}),
       attachmentFile: attach?.url ?? null,
@@ -230,7 +237,7 @@ export default function Pos() {
                   <ProductThumb product={p} />
                   <p className="mt-2.5 line-clamp-2 min-h-[2.5rem] text-[13px] leading-snug font-medium text-slate-800">{p.name}</p>
                   <div className="mt-2 flex items-end justify-between gap-1">
-                    <p className="text-[14px] font-semibold text-navy-900">{tzs(p.sellPrice)}</p>
+                    <p className="text-[14px] font-semibold text-navy-900">{tzs(priceAt(p, branchId))}</p>
                   </div>
                   <p className={cn('mt-1 text-[11.5px] font-medium', low ? 'text-amber-700' : 'text-emerald-700')}>
                     {`${t('sales.available', { n: num(avail) })} · ${loc(L.unit(p.unitId)?.name).toLowerCase()}`}
@@ -279,7 +286,7 @@ export default function Pos() {
               variant="success"
               size="lg"
               icon={CheckCircle2}
-              disabled={!lines.length || discError || lines.some((l) => !l.price) || (method === 'credit' && (!customerId || !dueDate))}
+              disabled={!lines.length || discError || lines.some((l) => !l.price) || (method === 'credit' && (!customerId || !dueDate)) || (method === 'split' && !splitOk(split, total))}
               onClick={() => setConfirm(true)}
             >
               {t('sales.complete')} · {tzs(total)}
@@ -336,7 +343,7 @@ export default function Pos() {
                             title={t('sales.editPrice')}
                             className={cn(
                               'tabular h-6 w-24 rounded-md border border-transparent bg-slate-50 px-1.5 text-xs font-medium text-slate-700 outline-none hover:border-slate-200 focus:border-navy-400 focus:bg-white',
-                              l.price !== l.p.sellPrice && 'border-amber-300 bg-amber-50 text-amber-800',
+                              l.price !== priceAt(l.p, branchId) && 'border-amber-300 bg-amber-50 text-amber-800',
                             )}
                           />
                           <span>/ {loc(L.unit(l.p.unitId)?.name).toLowerCase()}</span>
@@ -417,7 +424,8 @@ export default function Pos() {
                   <Input className="h-9" value={creditNote} maxLength={200} onChange={(e) => setCreditNote(e.target.value)} placeholder={t('debts.notePh')} />
                 </div>
               )}
-              {method !== 'cash' && method !== 'credit' && (
+              {method === 'split' && <SplitPayInput rows={split} onChange={setSplit} total={total} />}
+              {method !== 'cash' && method !== 'credit' && method !== 'split' && (
                 <Input className="mt-2 h-9" value={reference} onChange={(e) => setReference(e.target.value.toUpperCase())} placeholder={`${t('sales.reference')} · ${t('sales.referencePh')}`} />
               )}
             </div>
@@ -441,7 +449,15 @@ export default function Pos() {
         message={
           method === 'credit'
             ? t('debts.confirmText', { total: tzs(total), customer: L.customer(customerId)?.name ?? '', due: dueDate })
-            : t('sales.completeText', { total: tzs(total), method: t(`payment.${method}`) })
+            : t('sales.completeText', {
+                total: tzs(total),
+                method:
+                  method === 'split'
+                    ? toSplits(split)
+                        .map((p) => `${t(`payment.${p.method}`)} ${num(p.amount)}`)
+                        .join(' + ')
+                    : t(`payment.${method}`),
+              })
         }
         confirmLabel={t('sales.complete')}
       />
@@ -546,7 +562,7 @@ export function ReceiptView({ sale }: { sale: Sale }) {
           <div className="flex justify-between text-slate-600">
             <dt>{t('sales.paymentMethod')}</dt>
             <dd>
-              {t(`payment.${sale.paymentMethod}`)}
+              {sale.paymentMethod === 'split' && sale.splits?.length ? sale.splits.map((p) => `${t(`payment.${p.method}`)} ${num(p.amount)}`).join(' + ') : t(`payment.${sale.paymentMethod}`)}
               {sale.reference && ` · ${sale.reference}`}
             </dd>
           </div>

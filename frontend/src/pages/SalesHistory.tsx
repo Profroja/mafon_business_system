@@ -18,7 +18,7 @@ import { useData } from '@/store/data'
 import { abilities, useCurrentUser, useScopeBranch } from '@/store/session'
 import { inRange } from '@/lib/analytics'
 import type { PaymentMethod, Sale } from '@/data/types'
-import { fmtDate, fmtDateTime, fmtTime, isoDay, num, tzs, tzsCompact } from '@/lib/utils'
+import { fmtDate, fmtDateTime, fmtTime, isoDay, num, saleParts, tzs, tzsCompact } from '@/lib/utils'
 import { ExportMenu } from '@/components/ExportMenu'
 import { productsSoldTable } from '@/lib/moneyReports'
 import type { ReportDoc } from '@/lib/report'
@@ -55,7 +55,7 @@ export default function SalesHistory() {
         (!b || x.branchId === b) &&
         (user.role !== 'sales' || x.sellerId === user.id) &&
         (!bounds || inRange(x.date, bounds)) &&
-        (pay === 'all' || x.paymentMethod === pay) &&
+        (pay === 'all' || x.paymentMethod === pay || saleParts(x).some((p) => p.method === pay)) &&
         (status === 'all' || x.status === status) &&
         (!s ||
           x.receiptNo.toLowerCase().includes(s) ||
@@ -110,7 +110,7 @@ export default function SalesHistory() {
       ? [{ key: 'branch', header: t('common.branch'), render: (s: Sale) => L.branch(s.branchId)?.name, sortValue: (s: Sale) => L.branch(s.branchId)?.name ?? '', hideBelow: 'md' as const }]
       : []),
     { key: 'total', header: <TwoLine text={t('sales.totalSales')} />, render: (s) => <span className="font-semibold text-slate-900">{tzs(s.total)}</span>, sortValue: (s) => s.total, align: 'right' },
-    { key: 'pay', header: <TwoLine text={t('sales.paymentMethod')} />, render: (s) => <PaymentLabel method={s.paymentMethod} />, sortValue: (s) => s.paymentMethod, hideBelow: 'sm' },
+    { key: 'pay', header: <TwoLine text={t('sales.paymentMethod')} />, render: (s) => <PaymentLabel method={s.paymentMethod} splits={s.splits} />, sortValue: (s) => s.paymentMethod, hideBelow: 'sm' },
     { key: 'status', header: t('common.status'), render: (s) => <SaleStatusBadge status={s.status} />, sortValue: (s) => s.status },
   ]
 
@@ -258,7 +258,7 @@ export default function SalesHistory() {
         >
           <div className="mb-4 flex items-center justify-between">
             <SaleStatusBadge status={live.status} />
-            <PaymentLabel method={live.paymentMethod} />
+            <PaymentLabel method={live.paymentMethod} splits={live.splits} />
           </div>
           <ReceiptView sale={live} />
           <EditHistory logs={editLogs.filter((l) => l.kind === 'sale' && l.recordId === live.id)} />

@@ -10,7 +10,7 @@ import { useData } from '@/store/data'
 import { can, useCurrentUser, useScopeBranch } from '@/store/session'
 import { completed, inRange, pct, periodRange, previousRange, sumSales } from '@/lib/analytics'
 import type { Sale } from '@/data/types'
-import { cn, fmtDate, fmtTime, num, tzs } from '@/lib/utils'
+import { cn, fmtDate, fmtTime, num, saleParts, tzs } from '@/lib/utils'
 
 /** Sales staff: four summary cards and a table of today's sales. Nothing else. */
 export default function SalesDashboard() {
@@ -49,12 +49,14 @@ export default function SalesDashboard() {
         top.set(i.productId, c)
       }
     const pay = new Map<Sale['paymentMethod'], { n: number; amount: number }>()
-    for (const s of completed(today)) {
-      const c = pay.get(s.paymentMethod) ?? { n: 0, amount: 0 }
-      c.n += 1
-      c.amount += s.total
-      pay.set(s.paymentMethod, c)
-    }
+    for (const s of completed(today))
+      for (const p of saleParts(s)) {
+        const m = p.method as Sale['paymentMethod']
+        const c = pay.get(m) ?? { n: 0, amount: 0 }
+        c.n += 1
+        c.amount += p.amount
+        pay.set(m, c)
+      }
     return {
       best: [...top.entries()]
         .map(([id, v]) => ({ id, ...v }))
@@ -90,7 +92,7 @@ export default function SalesDashboard() {
       ),
     },
     { key: 'customer', header: t('sales.customer'), render: (s) => L.customer(s.customerId)?.name ?? <span className="text-slate-400">{t('sales.walkIn')}</span>, hideBelow: 'md' },
-    { key: 'pay', header: t('sales.paymentMethod'), render: (s) => <PaymentLabel method={s.paymentMethod} />, hideBelow: 'lg' },
+    { key: 'pay', header: t('sales.paymentMethod'), render: (s) => <PaymentLabel method={s.paymentMethod} splits={s.splits} />, hideBelow: 'lg' },
     { key: 'total', header: t('common.amount'), render: (s) => <span className="font-semibold text-slate-900">{tzs(s.total)}</span>, sortValue: (s) => s.total, align: 'right' },
     { key: 'status', header: t('common.status'), render: (s) => <SaleStatusBadge status={s.status} />, hideBelow: 'sm' },
   ]

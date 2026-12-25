@@ -800,3 +800,73 @@ class MoneyTransactionTests(Base):
         self.assertEqual(self.tx(self.aud, kind='income', category='loan', amount=1, toAccount='bank').status_code, 403)
         # the supervisor only sees entries for their branch
         self.assertEqual([x['code'] for x in self.client_for(self.mgr1).get('/api/money-transactions').json()], ['TRX-0003'])
+
+
+class TesterFeedbackTests(Base):
+    """Dec 25 feedback: prices by role and branch, transfer receiving, several expenses, split payments, closing comment."""
+
+    def test_price_visibility_and_setting(self):
+        p = self.client_for(self.store1).get(f'/api/products/{self.prod.pk}').json()
+        self.assertEqual((p['buyPrice'], p['sellPrice']), (0, 0))
+        p = self.client_for(self.mgr1).get(f'/api/products/{self.prod.pk}').json()
+        self.assertEqual((p['buyPrice'], p['sellPrice']), (0, 28000))
+        # storekeeper cannot change prices through the product form; the accountant can through /prices
+        self.client_for(self.store1).patch(f'/api/products/{self.prod.pk}', {'sellPrice': 1}, format='json')
+        self.prod.refresh_from_db()
+        self.assertEqual(self.prod.sell_price, 28000)
+        self.assertEqual(self.client_for(self.store1).post(f'/api/products/{self.prod.pk}/prices', {'sellPrice': 1}, format='json').status_code, 403)
+        r = self.client_for(self.acc).post(f'/api/products/{self.prod.pk}/prices', {'buyPrice': 21000, 'branchPrices': [{'branchId': str(self.b1.pk), 'price': 30000}]}, format='json')
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(r.json()['branchPrices'], {str(self.b1.pk): 30000})
+
+    def test_transfer_price_on_approval_and_short_receipt(self):
+        c = self.client_for(self.mgr1)
+        r = c.post('/api/transfers', {'fromBranchId': str(self.main.pk), 'toBranchId': str(self.b1.pk), 'items': [{'productId': str(self.prod.pk), 'qty': 10}]}, format='json')
+        self.assertEqual(r.status_code, 201, r.content)
+        tid = r.json()['id']
+        r = self.client_for(self.admin).post(f'/api/transfers/{tid}/status', {'status': 'shipped', 'prices': [{'productId': str(self.prod.pk), 'price': 31000}]}, format='json')
+        self.assertEqual(r.status_code, 200, r.content)
+        from apps.inventory.models import BranchPrice
+
+        self.assertEqual(BranchPrice.objects.get(product=self.prod, branch=self.b1).price, 31000)
+        r = c.post(f'/api/transfers/{tid}/status', {'status': 'received', 'received': [{'productId': str(self.prod.pk), 'qty': 8}]}, format='json')
+        self.assertEqual(r.json()['code'], 'short_note_required')
+        r = c.post(f'/api/transfers/{tid}/status', {'status': 'received', 'received': [{'productId': str(self.prod.pk), 'qty': 8}], 'note': 'Two broken'}, format='json')
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertTrue(r.json()['short'])
+        self.assertEqual(self.qty(self.b1), 18)
+
+    def test_expense_batch(self):
+        c = self.client_for(self.mgr1)
+        base = {'date': timezone.now().isoformat(), 'branchId': str(self.b1.pk), 'payee': ''}
+        r = c.post('/api/expenses/batch', {'items': [{**base, 'purpose': 'Fuel', 'amount': 1000, 'paidFrom': 'takings'}, {**base, 'purpose': 'Lunch', 'amount': 500, 'paidFrom': 'takings'}]}, format='json')
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertEqual(len(r.json()), 2)
+        # the safe is empty: nothing is saved
+        r = c.post('/api/expenses/batch', {'items': [{**base, 'purpose': 'Fuel', 'amount': 1000, 'paidFrom': 'takings'}, {**base, 'purpose': 'Fuel', 'amount': 500, 'paidFrom': 'safe'}]}, format='json')
+        self.assertEqual(r.json()['code'], 'safe_short')
+        from apps.finance.models import Expense
+
+        self.assertEqual(Expense.objects.count(), 2)
+
+    def test_split_payment(self):
+        c = self.client_for(self.sales1)
+        item = [{'productId': str(self.prod.pk), 'qty': 2, 'price': 28000}]
+        r = c.post('/api/sales', {'items': item, 'paymentMethod': 'split', 'status': 'completed', 'splits': [{'method': 'cash', 'amount': 20000}, {'method': 'mpesa', 'amount': 30000}]}, format='json')
+        self.assertEqual(r.json()['code'], 'split_mismatch')
+        r = c.post('/api/sales', {'items': item, 'paymentMethod': 'split', 'status': 'completed', 'splits': [{'method': 'cash', 'amount': 20000}, {'method': 'mpesa', 'amount': 36000}]}, format='json')
+        self.assertEqual(r.status_code, 201, r.content)
+        from apps.finance.services import day_money
+        from apps.common.time import local_day
+
+        m = day_money(self.b1, local_day())
+        self.assertEqual((m['total'], m['lipa_namba'], m['cash_on_hand']), (56000, 36000, 20000))
+
+    def test_verify_with_comment(self):
+        from apps.finance.models import DailyClosing
+        from apps.common.time import local_day
+
+        cl = DailyClosing.objects.create(branch=self.b1, day=local_day(), submitted_by=self.mgr1)
+        r = self.client_for(self.acc).post(f'/api/closings/{cl.pk}/verify', {'note': 'All good'}, format='json')
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(r.json()['verifyNote'], 'All good')

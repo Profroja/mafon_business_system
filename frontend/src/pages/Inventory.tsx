@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { useTranslation } from 'react-i18next'
-import { ArrowLeftRight, Boxes, ClipboardCheck, Package, PackageCheck, PackageX, Pencil, Plus, TriangleAlert } from 'lucide-react'
+import { ArrowLeftRight, Boxes, ClipboardCheck, Package, PackageCheck, PackageX, Pencil, Plus, Tag, TriangleAlert } from 'lucide-react'
 import { Boxes as HdrBoxes } from 'lucide-react'
 import { toast } from '@/lib/alert'
-import { AmountInput, Button, Card, PageHeader, Badge, CardHeader } from '@/components/ui/primitives'
+import { toastError } from '@/lib/errors'
+import { AmountInput, Button, Card, PageHeader, Badge, CardHeader, Field } from '@/components/ui/primitives'
 import { KpiCard } from '@/components/ui/KpiCard'
 import { DataTable, TwoLine, type Column } from '@/components/ui/DataTable'
 import { FilterSelect, SearchBox, Toolbar } from '@/components/ui/Toolbar'
@@ -16,7 +17,7 @@ import { loc } from '@/i18n'
 import { stockFigures, type Product } from '@/data/types'
 import { AddQuantityModal } from '@/components/AddQuantityModal'
 import { ProductFormModal } from '@/components/ProductFormModal'
-import { cn, fmtDate, isoDay, num, tzs, tzsCompact } from '@/lib/utils'
+import { cn, fmtDate, isoDay, num, priceAt, tzs, tzsCompact } from '@/lib/utils'
 import { ExportMenu } from '@/components/ExportMenu'
 import type { ReportDoc } from '@/lib/report'
 
@@ -56,6 +57,9 @@ export default function Inventory() {
   const [editing, setEditing] = useState<Product | 'new' | null>(null)
 
   const showCost = abilities.seeCosts(user.role)
+  const showSell = abilities.seeSellPrices(user.role)
+  const canPrice = abilities.setPrices(user.role)
+  const [pricing, setPricing] = useState<Product | null>(null)
   const effectiveBranch = viewScope ?? (branch === 'all' ? null : branch)
 
   const rows: Row[] = useMemo(() => {
@@ -101,13 +105,19 @@ export default function Inventory() {
     ...(showCost
       ? [{ key: 'buy', header: t('inventory.buyPrice'), render: (r: Row) => tzs(r.p.buyPrice), sortValue: (r: Row) => r.p.buyPrice, align: 'right' as const, hideBelow: 'xwide' as const }]
       : []),
-    {
-      key: 'sell',
-      header: <TwoLine text={t('inventory.sellPrice')} />,
-      render: (r) => <span className="font-medium text-slate-900">{tzs(r.p.sellPrice)}</span>,
-      sortValue: (r) => r.p.sellPrice,
-      align: 'right',
-    },
+    ...(showSell
+      ? [
+          {
+            key: 'sell',
+            header: <TwoLine text={t('inventory.sellPrice')} />,
+            render: (r: Row) => (
+              <span className="font-medium text-slate-900">{priceAt(r.p, r.branchId) ? tzs(priceAt(r.p, r.branchId)) : <span className="text-amber-600">{t('prices.notSet')}</span>}</span>
+            ),
+            sortValue: (r: Row) => priceAt(r.p, r.branchId),
+            align: 'right' as const,
+          },
+        ]
+      : []),
     {
       key: 'initial',
       header: <TwoLine text={t('stock.initial')} />,
@@ -148,14 +158,18 @@ export default function Inventory() {
           },
         ]
       : []),
-    {
-      key: 'totalSell',
-      header: <TwoLine text={t('inventory.totalSelling')} />,
-      render: (r) => <span className="tabular font-medium text-slate-900">{num(r.qty * r.p.sellPrice)}</span>,
-      sortValue: (r) => r.qty * r.p.sellPrice,
-      align: 'right',
-      hideBelow: 'md',
-    },
+    ...(showSell
+      ? [
+          {
+            key: 'totalSell',
+            header: <TwoLine text={t('inventory.totalSelling')} />,
+            render: (r: Row) => <span className="tabular font-medium text-slate-900">{num(r.qty * priceAt(r.p, r.branchId))}</span>,
+            sortValue: (r: Row) => r.qty * priceAt(r.p, r.branchId),
+            align: 'right' as const,
+            hideBelow: 'md' as const,
+          },
+        ]
+      : []),
     ...(!viewScope && branch === 'all'
       ? [
           {
@@ -224,40 +238,52 @@ export default function Inventory() {
                 t('inventory.category'),
                 ...(showB ? [t('common.branch')] : []),
                 ...(showCost ? [t('inventory.buyPrice')] : []),
-                t('inventory.sellPrice'),
+                ...(showSell ? [t('inventory.sellPrice')] : []),
                 t('stock.initial'),
                 t('stock.transferred'),
                 t('stock.sold'),
                 t('stock.remaining'),
                 ...(showCost ? [t('inventory.totalBuying')] : []),
-                t('inventory.totalSelling'),
+                ...(showSell ? [t('inventory.totalSelling')] : []),
               ],
-              align: ['l', 'l', ...(showB ? ['l' as const] : []), ...(showCost ? ['r' as const] : []), 'r', 'r', 'r', 'r', 'r', ...(showCost ? ['r' as const] : []), 'r'],
+              align: [
+                'l',
+                'l',
+                ...(showB ? ['l' as const] : []),
+                ...(showCost ? ['r' as const] : []),
+                ...(showSell ? ['r' as const] : []),
+                'r',
+                'r',
+                'r',
+                'r',
+                ...(showCost ? ['r' as const] : []),
+                ...(showSell ? ['r' as const] : []),
+              ],
               rows: filtered.map((r) => [
                 r.p.name,
                 loc(L.category(r.p.categoryId)?.name),
                 ...(showB ? [L.branch(r.branchId)?.name ?? ''] : []),
                 ...(showCost ? [r.p.buyPrice] : []),
-                r.p.sellPrice,
+                ...(showSell ? [priceAt(r.p, r.branchId)] : []),
                 r.initial,
                 r.transferred,
                 r.sold,
                 r.state === 'out' ? { v: r.qty, tone: 'red' as const } : r.state === 'low' ? { v: r.qty, tone: 'orange' as const } : r.qty,
                 ...(showCost ? [r.qty * r.p.buyPrice] : []),
-                r.qty * r.p.sellPrice,
+                ...(showSell ? [r.qty * priceAt(r.p, r.branchId)] : []),
               ]),
               foot: [
                 t('common.total'),
                 '',
                 ...(showB ? [''] : []),
                 ...(showCost ? [''] : []),
-                '',
+                ...(showSell ? [''] : []),
                 filtered.reduce((a, r) => a + r.initial, 0),
                 filtered.reduce((a, r) => a + r.transferred, 0),
                 filtered.reduce((a, r) => a + r.sold, 0),
                 filtered.reduce((a, r) => a + r.qty, 0),
                 ...(showCost ? [filtered.reduce((a, r) => a + r.qty * r.p.buyPrice, 0)] : []),
-                filtered.reduce((a, r) => a + r.qty * r.p.sellPrice, 0),
+                ...(showSell ? [filtered.reduce((a, r) => a + r.qty * priceAt(r.p, r.branchId), 0)] : []),
               ],
               empty: t('common.noResults'),
             },
@@ -359,7 +385,7 @@ export default function Inventory() {
             sold: num(filtered.reduce((a, r) => a + r.sold, 0)),
             qty: num(filtered.reduce((a, r) => a + r.qty, 0)),
             totalBuy: num(filtered.reduce((a, r) => a + r.qty * r.p.buyPrice, 0)),
-            totalSell: num(filtered.reduce((a, r) => a + r.qty * r.p.sellPrice, 0)),
+            totalSell: num(filtered.reduce((a, r) => a + r.qty * priceAt(r.p, r.branchId), 0)),
           }}
         />
       </Card>
@@ -374,14 +400,40 @@ export default function Inventory() {
         }}
         canEdit={canManage}
         showCost={showCost}
+        showSell={showSell}
+        onPrices={
+          canPrice
+            ? (p) => {
+                setSelected(null)
+                setPricing(p)
+              }
+            : undefined
+        }
       />
+      {pricing && <PricesModal product={pricing} onClose={() => setPricing(null)} />}
       {editing && <ProductFormModal product={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} />}
       <StockCountModal open={counting} onClose={() => setCounting(false)} defaultBranch={scope ?? (branch === 'all' ? (branches[0]?.id ?? '') : branch)} lockBranch={!!scope} />
     </div>
   )
 }
 
-function ProductDrawer({ product, onClose, onEdit, canEdit, showCost }: { product: Product | null; onClose: () => void; onEdit: (p: Product) => void; canEdit: boolean; showCost: boolean }) {
+function ProductDrawer({
+  product,
+  onClose,
+  onEdit,
+  onPrices,
+  canEdit,
+  showCost,
+  showSell,
+}: {
+  product: Product | null
+  onClose: () => void
+  onEdit: (p: Product) => void
+  onPrices?: (p: Product) => void
+  canEdit: boolean
+  showCost: boolean
+  showSell: boolean
+}) {
   const { t } = useTranslation()
   const L = useLookups()
   const stock = useData((s) => s.stock)
@@ -401,10 +453,19 @@ function ProductDrawer({ product, onClose, onEdit, canEdit, showCost }: { produc
       title={t('inventory.productDetails')}
       subtitle={product.name}
       footer={
-        canEdit && (
-          <Button icon={Pencil} onClick={() => onEdit(product)}>
-            {t('common.edit')}
-          </Button>
+        (canEdit || onPrices) && (
+          <>
+            {onPrices && (
+              <Button variant={canEdit ? 'secondary' : 'primary'} icon={Tag} onClick={() => onPrices(product)}>
+                {t('prices.set')}
+              </Button>
+            )}
+            {canEdit && (
+              <Button icon={Pencil} onClick={() => onEdit(product)}>
+                {t('common.edit')}
+              </Button>
+            )}
+          </>
         )
       }
     >
@@ -425,8 +486,8 @@ function ProductDrawer({ product, onClose, onEdit, canEdit, showCost }: { produc
 
       <dl className="mt-5 grid grid-cols-2 gap-3">
         {showCost && <Stat label={t('inventory.buyPrice')} value={tzs(product.buyPrice)} />}
-        <Stat label={t('inventory.sellPrice')} value={tzs(product.sellPrice)} />
-        {showCost && <Stat label={t('inventory.margin')} value={`${tzs(margin)} · ${((margin / product.sellPrice) * 100).toFixed(1)}%`} />}
+        {showSell && <Stat label={t('prices.default')} value={tzs(product.sellPrice)} />}
+        {showCost && product.sellPrice > 0 && <Stat label={t('inventory.margin')} value={`${tzs(margin)} · ${((margin / product.sellPrice) * 100).toFixed(1)}%`} />}
         <Stat label={t('inventory.minStock')} value={num(product.minStock)} />
       </dl>
 
@@ -448,6 +509,7 @@ function ProductDrawer({ product, onClose, onEdit, canEdit, showCost }: { produc
                 />
               </div>
             </div>
+            {showSell && <span className="tabular w-24 text-right text-[12.5px] text-slate-600">{tzs(priceAt(product, l.b.id))}</span>}
             <span className="tabular w-14 text-right text-sm font-semibold text-slate-900">{num(l.qty)}</span>
             <StockBadge state={l.state} />
           </li>
@@ -584,5 +646,69 @@ function StockCountModal({ open, onClose, defaultBranch, lockBranch }: { open: b
         }}
       />
     </>
+  )
+}
+
+/** General Manager / Accountant: buying price, default selling price and each branch's own selling price */
+function PricesModal({ product, onClose }: { product: Product; onClose: () => void }) {
+  const { t } = useTranslation()
+  const branches = useData((s) => s.branches)
+  const setPrices = useData((s) => s.setPrices)
+  const [buy, setBuy] = useState(String(product.buyPrice || ''))
+  const [sell, setSell] = useState(String(product.sellPrice || ''))
+  const [per, setPer] = useState<Record<string, string>>(() => Object.fromEntries(branches.map((b) => [b.id, String(product.branchPrices?.[b.id] || '')])))
+  const [busy, setBusy] = useState(false)
+  const save = async () => {
+    setBusy(true)
+    try {
+      await setPrices(product.id, {
+        buyPrice: Number(buy) || 0,
+        sellPrice: Number(sell) || 0,
+        branchPrices: branches.map((b) => ({ branchId: b.id, price: Number(per[b.id]) || 0 })),
+      })
+      toast.success(t('prices.saved', { name: product.name }))
+      onClose()
+    } catch (e) {
+      toastError(e)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={t('prices.title')}
+      subtitle={product.name}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose} disabled={busy}>
+            {t('common.cancel')}
+          </Button>
+          <Button icon={Tag} loading={busy} onClick={save}>
+            {t('common.save')}
+          </Button>
+        </>
+      }
+    >
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label={t('inventory.buyPrice')}>
+          <AmountInput value={buy} onValueChange={setBuy} placeholder="0" suffix="TZS" className="tabular" />
+        </Field>
+        <Field label={t('prices.default')} hint={t('prices.defaultHint')}>
+          <AmountInput value={sell} onValueChange={setSell} placeholder="0" suffix="TZS" className="tabular" />
+        </Field>
+      </div>
+      <p className="mt-5 mb-2 text-[12px] font-semibold tracking-wide text-slate-500 uppercase">{t('prices.perBranch')}</p>
+      <div className="divide-y divide-slate-100 rounded-xl border border-line">
+        {branches.map((b) => (
+          <div key={b.id} className="flex items-center gap-3 px-3 py-2">
+            <span className="min-w-0 flex-1 text-[13.5px] font-medium text-slate-800">{b.name}</span>
+            <AmountInput className="tabular h-9 w-40 text-right" value={per[b.id] ?? ''} onValueChange={(v) => setPer((x) => ({ ...x, [b.id]: v }))} placeholder={num(Number(sell) || 0)} />
+          </div>
+        ))}
+      </div>
+      <p className="mt-2 text-[12px] text-slate-500">{t('prices.emptyUsesDefault')}</p>
+    </Modal>
   )
 }

@@ -5,7 +5,7 @@ import { isoDay } from './utils'
 
 export interface AppNotification {
   id: string
-  kind: 'out' | 'low' | 'transfer' | 'expense' | 'closing' | 'unclosed' | 'money' | 'closingRejected' | 'credit' | 'overdue'
+  kind: 'out' | 'low' | 'transfer' | 'expense' | 'closing' | 'unclosed' | 'money' | 'closingRejected' | 'credit' | 'overdue' | 'short'
   productId?: string
   branchId: string
   refId?: string
@@ -73,6 +73,16 @@ export function useNotifications(): AppNotification[] {
           link: '/transfers',
           params: { code: t.code, from: bname(t.fromBranchId), to: bname(t.toBranchId) },
         })
+      }
+    }
+    if (user.role === 'admin') {
+      // transfers that arrived with less than was sent, in the last 14 days
+      const since = Date.now() - 14 * 864e5
+      for (const t of transfers) {
+        if (!t.short) continue
+        const at = t.history.find((h) => h.status === 'received')?.at ?? t.date
+        if (new Date(at).getTime() < since) continue
+        list.push({ id: `short-${t.id}`, kind: 'short', branchId: t.toBranchId, refId: t.id, at, link: '/transfers', params: { code: t.code, to: bname(t.toBranchId), note: t.receiveNote ?? '' } })
       }
     }
     if (abilities.approve(user.role)) {
@@ -163,7 +173,7 @@ export function useNotifications(): AppNotification[] {
         }
       }
     }
-    const rank = { credit: 1, overdue: 2, closingRejected: 0, unclosed: 0, money: 1, out: 2, closing: 3, transfer: 4, expense: 5, low: 6 }
+    const rank = { short: 1, credit: 1, overdue: 2, closingRejected: 0, unclosed: 0, money: 1, out: 2, closing: 3, transfer: 4, expense: 5, low: 6 }
     return list.sort((a, b) => rank[a.kind] - rank[b.kind] || b.at.localeCompare(a.at))
   }, [user, scope, stock, products, branches, transfers, expenses, settings, closings, money, sales])
 }

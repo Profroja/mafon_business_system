@@ -39,6 +39,15 @@ class ExpenseViewSet(CreateListRetrieve, ScopedViewSet):
         if not can_edit_records(self.request.user):
             raise BusinessError('Only the General Manager or a Supervisor can change a recorded expense.', code='forbidden', status_code=403)
 
+    @action(detail=False, methods=['post'])
+    def batch(self, request):
+        """Several expenses at once, e.g. the day's fuel, lunch and repairs; or one expense split between cash and the safe."""
+        from .serializers import create_expenses
+
+        items = request.data.get('items') if isinstance(request.data, dict) else None
+        created = create_expenses(items if isinstance(items, list) else [], self.get_serializer_context())
+        return Response(ExpenseSerializer(created, many=True, context=self.get_serializer_context()).data, status=201)
+
     @action(detail=True, methods=['post'])
     def edit(self, request, pk=None):
         """General Manager / Supervisor: change a recorded expense at any time, with a reason. No approval needed."""
@@ -114,7 +123,7 @@ class DailyClosingViewSet(CreateListRetrieve, ScopedViewSet):
 
     @action(detail=True, methods=['post'])
     def verify(self, request, pk=None):
-        closing = verify_closing(self.get_object(), request.user)
+        closing = verify_closing(self.get_object(), request.user, request.data.get('note', ''))
         return Response(DailyClosingSerializer(closing, context=self.get_serializer_context()).data)
 
     def get_permissions(self):

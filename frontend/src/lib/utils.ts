@@ -92,3 +92,15 @@ export function startOfDay(d = new Date()) {
   x.setHours(0, 0, 0, 0)
   return x
 }
+
+/** selling price of a product at a branch: the branch's own price, or the default */
+export function priceAt(p: { sellPrice: number; branchPrices?: Record<string, number> }, branchId?: string | null) {
+  return (branchId && p.branchPrices?.[branchId]) || p.sellPrice
+}
+
+/** each way a sale was paid: one part, or several for a split payment */
+export function saleParts(s: { paymentMethod: string; total: number; reference?: string; splits?: { method: string; amount: number; reference?: string }[] }) {
+  return s.paymentMethod === 'split' && s.splits?.length
+    ? s.splits.map((p) => ({ method: p.method, amount: p.amount, reference: p.reference ?? '' }))
+    : [{ method: s.paymentMethod, amount: s.total, reference: s.reference ?? '' }]
+}

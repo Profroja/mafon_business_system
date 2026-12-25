@@ -34,6 +34,30 @@ class SaleLineSerializer(serializers.Serializer):
     price = serializers.IntegerField(min_value=1)
 
 
+SPLIT_METHODS = ['cash', 'mpesa', 'tigopesa', 'airtel', 'bank']
+
+
+class SplitPartSerializer(serializers.Serializer):
+    method = serializers.ChoiceField(choices=SPLIT_METHODS)
+    amount = serializers.IntegerField(min_value=1)
+    reference = serializers.CharField(max_length=60, required=False, allow_blank=True, default='')
+
+
+def check_splits(method: str, splits: list | None, total: int) -> list:
+    """A split payment has at least two different methods that add up exactly to the sale total."""
+    if method != Sale.Payment.SPLIT:
+        return []
+    splits = splits or []
+    if len(splits) < 2:
+        raise serializers.ValidationError({'splits': 'Add at least two ways of paying.'})
+    if len({p['method'] for p in splits}) != len(splits):
+        raise serializers.ValidationError({'splits': 'Each way of paying can be used once.'})
+    paid = sum(p['amount'] for p in splits)
+    if paid != total:
+        raise BusinessError(f'The parts add up to {paid:,} but the sale total is {total:,}.', code='split_mismatch', params={'paid': paid, 'total': total})
+    return [{'method': p['method'], 'amount': p['amount'], 'reference': p.get('reference', '').strip()} for p in splits]
+
+
 class SaleSerializer(serializers.ModelSerializer):
     customer_id = serializers.PrimaryKeyRelatedField(source='customer', queryset=Customer.objects.all(), allow_null=True, required=False)
     branch_id = serializers.PrimaryKeyRelatedField(source='branch', queryset=Branch.objects.all(), required=False)
@@ -47,11 +71,12 @@ class SaleSerializer(serializers.ModelSerializer):
     acc_approved_by = serializers.UUIDField(source='acc_approved_by_id', read_only=True, allow_null=True)
     gm_approved_by = serializers.UUIDField(source='gm_approved_by_id', read_only=True, allow_null=True)
     rejected_by = serializers.UUIDField(source='rejected_by_id', read_only=True, allow_null=True)
+    splits = SplitPartSerializer(many=True, required=False)
 
     class Meta:
         model = Sale
         fields = [
-            'id', 'receipt_no', 'date', 'customer_id', 'seller_id', 'branch_id', 'items', 'subtotal', 'discount', 'total', 'payment_method', 'reference', 'status', 'attachment_file', 'attachment_url',
+            'id', 'receipt_no', 'date', 'customer_id', 'seller_id', 'branch_id', 'items', 'subtotal', 'discount', 'total', 'payment_method', 'reference', 'splits', 'status', 'attachment_file', 'attachment_url',
             'due_date', 'credit_note', 'acc_approved_by', 'acc_approved_at', 'gm_approved_by', 'gm_approved_at', 'reject_reason', 'rejected_by', 'created_at',
         ]
         read_only_fields = ['id', 'receipt_no', 'date', 'subtotal', 'total', 'acc_approved_at', 'gm_approved_at', 'reject_reason', 'created_at']
@@ -82,6 +107,7 @@ class SaleSerializer(serializers.ModelSerializer):
         if attrs.get('discount', 0) > subtotal:
             raise serializers.ValidationError({'discount': 'The discount is larger than the total.'})
         attrs['subtotal'] = int(subtotal)
+        attrs['splits'] = check_splits(attrs.get('payment_method', 'cash'), attrs.get('splits'), attrs['subtotal'] - attrs.get('discount', 0))
         if attrs.get('payment_method') == Sale.Payment.CREDIT:
             if not attrs.get('customer'):
                 raise serializers.ValidationError({'customer_id': 'Choose the customer who takes the goods on credit.'})
@@ -286,6 +312,7 @@ def sale_snapshot(sale: Sale) -> dict:
         'total': sale.total,
         'payment_method': sale.payment_method,
         'reference': sale.reference,
+        'splits': sale.splits,
         'customer_id': str(sale.customer_id) if sale.customer_id else None,
         'status': sale.status,
     }
@@ -301,6 +328,7 @@ class SaleEditSerializer(serializers.Serializer):
     discount = serializers.IntegerField(min_value=0, required=False, default=0)
     payment_method = serializers.ChoiceField(choices=Sale.Payment.choices)
     reference = serializers.CharField(max_length=60, required=False, allow_blank=True, default='')
+    splits = SplitPartSerializer(many=True, required=False)
     customer_id = serializers.PrimaryKeyRelatedField(source='customer', queryset=Customer.objects.all(), allow_null=True, required=False)
     reason = serializers.CharField(max_length=500, required=False, allow_blank=True, default='')
 
@@ -350,8 +378,9 @@ def edit_sale(sale: Sale, data: dict, user) -> Sale:
             raise BusinessError('A credit sale stays a credit sale; a paid sale cannot become credit.', code='credit_locked')
         if sale.payment_method == Sale.Payment.CREDIT and subtotal - discount < debt_paid(sale):
             raise BusinessError('The new total is less than what the customer has already paid.', code='debt_overpaid', params={'balance': 0})
+        sale.splits = check_splits(data['payment_method'], data.get('splits'), subtotal - discount)
         sale.payment_method = data['payment_method']
-        sale.reference = '' if sale.payment_method == 'cash' else data.get('reference', '')
+        sale.reference = '' if sale.payment_method in ('cash', 'split') else data.get('reference', '')
         if 'customer' in data:
             sale.customer = data['customer']
         sale.save()

@@ -84,7 +84,25 @@ export function useScopeBranch(): string | null {
 }
 
 // Must match backend/apps/common/access.py
-export const ALL_PAGES: NavKey[] = ['dashboard', 'pos', 'sales', 'dailySales', 'closing', 'cashflow', 'inventory', 'transfers', 'expenses', 'moneyTx', 'debts', 'ledger', 'customers', 'branches', 'reports', 'users', 'settings']
+export const ALL_PAGES: NavKey[] = [
+  'dashboard',
+  'pos',
+  'sales',
+  'dailySales',
+  'closing',
+  'cashflow',
+  'inventory',
+  'transfers',
+  'expenses',
+  'moneyTx',
+  'debts',
+  'ledger',
+  'customers',
+  'branches',
+  'reports',
+  'users',
+  'settings',
+]
 
 /** The General Manager oversees: every page except the POS */
 const ADMIN_PAGES: NavKey[] = ALL_PAGES.filter((p) => p !== 'pos')
@@ -128,5 +146,10 @@ export const abilities = {
   verifyClosing: (r?: Role) => r === 'accountant',
   submitClosing: (r?: Role) => r === 'branch_manager' || r === 'sales',
   manageProducts: (r?: Role) => r === 'admin' || r === 'storekeeper' || r === 'branch_manager',
-  seeCosts: (r?: Role) => r !== 'sales',
+  /** buying prices: General Manager, Accountant and Auditor only */
+  seeCosts: (r?: Role) => r === 'admin' || r === 'accountant' || r === 'auditor',
+  /** the storekeeper handles goods, not prices */
+  seeSellPrices: (r?: Role) => r !== 'storekeeper',
+  /** only the General Manager and the Accountant set prices */
+  setPrices: (r?: Role) => r === 'admin' || r === 'accountant',
 }
