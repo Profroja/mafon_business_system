@@ -16,7 +16,25 @@ const saved = () => {
   }
 }
 
-export const useBrand = create<{ name: string }>(() => ({ name: saved() }))
+const savedIcon = () => {
+  try {
+    return localStorage.getItem(KEY + '-icon') || 'hardware'
+  } catch {
+    return 'hardware'
+  }
+}
+
+export const useBrand = create<{ name: string; icon: string }>(() => ({ name: saved(), icon: savedIcon() }))
+
+export function setBrandIcon(icon: string) {
+  const i = icon || 'hardware'
+  try {
+    localStorage.setItem(KEY + '-icon', i)
+  } catch {
+    /* private mode */
+  }
+  useBrand.setState({ icon: i })
+}
 
 export function setBrand(name: string) {
   const n = name.trim() || DEFAULT
@@ -44,7 +62,11 @@ export const titleCase = (s: string) => s.toLowerCase().replace(/(^|\s)\S/g, (c)
 export async function loadBrand() {
   try {
     const r = await fetch('/api/brand', { credentials: 'same-origin' })
-    if (r.ok) setBrand((await r.json()).name)
+    if (r.ok) {
+      const j = await r.json()
+      setBrand(j.name)
+      setBrandIcon(j.icon)
+    }
   } catch {
     /* offline: keep the saved name */
   }

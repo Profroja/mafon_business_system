@@ -1,3 +1,4 @@
+import { BRAND_ICONS } from '@/lib/brandIcons'
 import { useEffect, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import { useTranslation } from 'react-i18next'
@@ -106,6 +107,27 @@ export default function Settings() {
               <div className="grid gap-4 sm:grid-cols-2">
                 <Field label={t('settings.companyName')} className="sm:col-span-2">
                   <Input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
+                </Field>
+                <Field label={t('settings.icon')} hint={t('settings.iconHint')} className="sm:col-span-2">
+                  <div className="flex flex-wrap gap-2">
+                    {Object.entries(BRAND_ICONS).map(([k, Icon]) => (
+                      <button
+                        key={k}
+                        type="button"
+                        title={t(`settings.icons.${k}`)}
+                        onClick={() => setDraft({ ...draft, icon: k })}
+                        className={cn(
+                          'flex w-20 cursor-pointer flex-col items-center gap-1.5 rounded-xl border p-2.5 text-[11px] text-slate-600 transition',
+                          draft.icon === k ? 'border-navy-700 bg-navy-50/60 font-semibold text-navy-900 ring-1 ring-navy-700' : 'border-line hover:border-slate-300',
+                        )}
+                      >
+                        <span className="grid size-9 place-items-center rounded-lg bg-navy-900">
+                          <Icon className="size-5 text-white" />
+                        </span>
+                        <span className="w-full truncate text-center">{t(`settings.icons.${k}`)}</span>
+                      </button>
+                    ))}
+                  </div>
                 </Field>
                 <Field label={t('settings.tin')}>
                   <Input value={draft.tin} onChange={(e) => setDraft({ ...draft, tin: e.target.value })} className="font-mono" />

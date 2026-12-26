@@ -1,3 +1,4 @@
+import { brandIcon } from '@/lib/brandIcons'
 import { brandParts, loadBrand, useBrand } from '@/lib/brand'
 import { useState, type FormEvent, useEffect } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router'
@@ -11,14 +12,13 @@ import { errorMessage } from '@/lib/errors'
 
 function BrandMark() {
   const b = brandParts(useBrand((s) => s.name))
+  const Icon = brandIcon(useBrand((s) => s.icon))
   return (
     <div className="flex items-center justify-center gap-4">
-      <svg viewBox="0 0 48 52" className="h-12 w-11" aria-hidden>
-        <text x="24" y="38" textAnchor="middle" fontSize="42" fontWeight="800" fill="#0b1f3a" fontFamily="inherit">
-          {b.initial}
-        </text>
-        <rect x="2" y="46" width="44" height="4" rx="2" fill="#f59e0b" />
-      </svg>
+      <span className="relative grid size-13 place-items-center rounded-2xl bg-navy-900" aria-hidden>
+        <Icon className="size-7 text-white" strokeWidth={2.2} />
+        <span className="absolute bottom-1.5 h-[3px] w-6 rounded-full bg-amber-500" />
+      </span>
       <div className="leading-tight">
         <p className="text-[26px] font-bold tracking-wide text-navy-900">{b.main}</p>
         <p className="text-[15px] font-medium tracking-[0.2em] text-slate-600">{b.rest}</p>

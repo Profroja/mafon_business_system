@@ -329,6 +329,8 @@ export interface CompanySettings {
   notifyEmail: boolean
   /** Funga Hesabu: manual = supervisor closes; auto = days left open close themselves at midnight */
   closingMode: 'manual' | 'auto'
+  /** logo icon key, see lib/brandIcons */
+  icon: string
 }
 
 /** One change to a recorded sale or expense (edit or delete), with the reason given */

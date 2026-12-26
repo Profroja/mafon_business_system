@@ -72,6 +72,7 @@ class CompanySettings(models.Model):
     low_stock_threshold_pct = models.PositiveSmallIntegerField(default=100)
     notify_email = models.BooleanField(default=False)
     # Funga Hesabu: 'manual' = the supervisor closes each day; 'auto' = days left open close themselves at midnight
+    icon = models.CharField(max_length=20, default='hardware')  # brand icon on the login page and sidebar
     closing_mode = models.CharField(max_length=6, default='manual')
     last_auto_close = models.DateField(null=True, blank=True)  # internal: the last day the auto-close ran
 

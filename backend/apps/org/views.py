@@ -63,7 +63,8 @@ class BrandView(APIView):
     authentication_classes = []
 
     def get(self, request):
-        return Response({'name': CompanySettings.get().name})
+        cs = CompanySettings.get()
+        return Response({'name': cs.name, 'icon': cs.icon})
 
 
 class CompanySettingsView(APIView):

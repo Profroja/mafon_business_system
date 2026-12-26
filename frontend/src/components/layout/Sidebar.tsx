@@ -1,3 +1,4 @@
+import { brandIcon } from '@/lib/brandIcons'
 import { brandParts, useBrand } from '@/lib/brand'
 import { NavLink } from 'react-router'
 import { useTranslation } from 'react-i18next'
@@ -9,15 +10,13 @@ import { cn } from '@/lib/utils'
 
 export function Logo({ light = false, compact = false }: { light?: boolean; compact?: boolean }) {
   const b = brandParts(useBrand((s) => s.name))
+  const Icon = brandIcon(useBrand((s) => s.icon))
   return (
     <div className="flex items-center gap-3">
-      <svg viewBox="0 0 64 64" className="size-9 shrink-0" aria-hidden>
-        <rect width="64" height="64" rx="14" fill={light ? '#ffffff' : '#0b1f3a'} fillOpacity={light ? 0.08 : 1} />
-        <text x="32" y="44" textAnchor="middle" fontSize="34" fontWeight="800" fill="#fff" fontFamily="inherit">
-          {b.initial}
-        </text>
-        <rect x="16" y="50" width="32" height="3" rx="1.5" fill="#f59e0b" />
-      </svg>
+      <span className={cn('relative grid size-9 shrink-0 place-items-center rounded-[10px]', light ? 'bg-white/10' : 'bg-navy-900')} aria-hidden>
+        <Icon className="size-5 text-white" strokeWidth={2.2} />
+        <span className="absolute bottom-1 h-[2px] w-4 rounded-full bg-amber-500" />
+      </span>
       {!compact && (
         <div className="leading-tight">
           <p className={cn('text-[15px] font-bold tracking-wide', light ? 'text-white' : 'text-navy-900')}>{b.main}</p>
