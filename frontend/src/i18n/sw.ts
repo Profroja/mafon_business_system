@@ -625,6 +625,7 @@ const sw = {
   },
   transfers: {
     shortTitle: 'Kilichopokelewa ni pungufu ya kilichotumwa',
+    receivedCol: 'Kilichopokelewa',
     editHelp: 'Unaweza kubadilisha idadi, au kuweka 0 kuondoa bidhaa, kabla ya kuidhinisha.',
     keepOne: 'Acha angalau bidhaa moja, au kataa uhamisho.',
     removeLine: 'Ondoa',

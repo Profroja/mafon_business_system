@@ -627,6 +627,7 @@ const en: Dict = {
   },
   transfers: {
     shortTitle: 'Less was received than was sent',
+    receivedCol: 'Received',
     editHelp: 'You can change a quantity, or set it to 0 to remove the product, before approving.',
     keepOne: 'Leave at least one product, or reject the transfer.',
     removeLine: 'Remove',

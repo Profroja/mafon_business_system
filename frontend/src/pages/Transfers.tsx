@@ -143,6 +143,18 @@ export default function Transfers() {
       render: (x) => <span className="tabular font-medium text-slate-900">{num(x.items.reduce((a, i) => a + i.qty, 0))}</span>,
       sortValue: (x) => x.items.reduce((a, i) => a + i.qty, 0),
     },
+    {
+      key: 'received',
+      header: t('transfers.receivedCol'),
+      align: 'right',
+      // filled in once the receiving branch confirms; amber when less arrived than was sent
+      render: (x) => {
+        if (x.status !== 'received') return <span className="text-slate-400">—</span>
+        const got = x.items.reduce((a, i) => a + (i.receivedQty ?? i.qty), 0)
+        return <span className={cn('tabular font-medium', x.short ? 'text-amber-700' : 'text-emerald-700')}>{num(got)}</span>
+      },
+      sortValue: (x) => (x.status === 'received' ? x.items.reduce((a, i) => a + (i.receivedQty ?? i.qty), 0) : -1),
+    },
     // Prices: each (one item per transfer) and the whole quantity, at buying and at selling price
     ...(showCost
       ? ([
