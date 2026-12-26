@@ -117,7 +117,7 @@ export function Drawer({ open, onClose, title, subtitle, children, footer }: { o
   return createPortal(
     <div className="fixed inset-0 z-50">
       <div className="animate-fade-in absolute inset-0 bg-slate-900/40 backdrop-blur-[2px]" onClick={onClose} />
-      <aside className="animate-slide-in absolute inset-y-0 right-0 flex w-full max-w-lg flex-col bg-white shadow-[var(--shadow-pop)]">
+      <aside className="animate-fade-in absolute top-1/2 left-1/2 flex max-h-[90vh] w-[calc(100%-2rem)] max-w-2xl -translate-x-1/2 -translate-y-1/2 flex-col rounded-2xl bg-white shadow-[var(--shadow-pop)]">
         <div className="flex items-start justify-between gap-4 border-b border-line px-6 py-4">
           <div>
             <h2 className="text-base font-semibold text-slate-900">{title}</h2>

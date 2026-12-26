@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, ChevronsUpDown, Inbox } from 'lucide-react'
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, ChevronsUpDown, Inbox, Eye } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { cn, num } from '@/lib/utils'
 import { EmptyState } from './primitives'
@@ -48,6 +48,39 @@ export function DataTable<T>({
   compact?: boolean
 }) {
   const { t } = useTranslation()
+  // details open from a View button in the actions column, not by clicking the row
+  const viewBtn = (row: T) =>
+    onRowClick && (
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation()
+          onRowClick(row)
+        }}
+        className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-line px-2.5 py-1 text-[12.5px] font-medium text-navy-800 hover:bg-navy-50"
+      >
+        <Eye className="size-3.5" />
+        {t('common.view')}
+      </button>
+    )
+  const own = columns.find((c) => c.key === 'actions')
+  columns = !onRowClick
+    ? columns
+    : own
+      ? columns.map((c) =>
+          c === own
+            ? {
+                ...c,
+                render: (r: T) => (
+                  <span className="inline-flex items-center justify-end gap-2">
+                    {viewBtn(r)}
+                    {own.render(r)}
+                  </span>
+                ),
+              }
+            : c,
+        )
+      : [...columns, { key: 'actions', header: t('common.actions'), align: 'right', render: viewBtn }]
   const [sort, setSort] = useState(initialSort ?? null)
   const [page, setPage] = useState(0)
 
@@ -104,7 +137,7 @@ export function DataTable<T>({
           </thead>
           <tbody className="divide-y divide-slate-100">
             {visible.map((row, i) => (
-              <tr key={rowKey(row)} onClick={onRowClick ? () => onRowClick(row) : undefined} className={cn('transition-colors', onRowClick && 'cursor-pointer hover:bg-navy-50/40')}>
+              <tr key={rowKey(row)} className="transition-colors hover:bg-navy-50/30">
                 {serial && <td className={cn('tabular w-12 pr-2 pl-5 whitespace-nowrap text-slate-500', dense ? 'py-2' : 'py-3')}>{current * pageSize + i + 1}</td>}
                 {columns.map((c) => (
                   <td
