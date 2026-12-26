@@ -131,7 +131,11 @@ interface DataState {
   /** a transfer still waiting for approval */
   deleteTransfer: (id: string) => Promise<void>
   addTransfer: (t: Pick<Transfer, 'fromBranchId' | 'toBranchId' | 'items' | 'note'>) => Promise<Transfer>
-  setTransferStatus: (id: string, status: TransferStatus, extra?: { prices?: { productId: string; price: number }[]; received?: { productId: string; qty: number }[]; note?: string }) => Promise<void>
+  setTransferStatus: (
+    id: string,
+    status: TransferStatus,
+    extra?: { items?: { productId: string; qty: number }[]; prices?: { productId: string; price: number }[]; received?: { productId: string; qty: number }[]; note?: string },
+  ) => Promise<void>
   /** General Manager / Accountant: buying price, default selling price and the price at each branch (0 = default) */
   setPrices: (id: string, p: { buyPrice?: number; sellPrice?: number; branchPrices?: { branchId: string; price: number }[] }) => Promise<Product>
   /** several expenses saved together (all or none) */

@@ -588,20 +588,26 @@ function TransferActionModal({ tr, action, onClose, onDone }: { tr: Transfer; ac
   const [got, setGot] = useState<Record<string, string>>(() => Object.fromEntries(tr.items.map((i) => [i.productId, String(i.qty)])))
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
+  // the General Manager can change quantities or remove products before approving
+  const canEdit = ship && user.role === 'admin'
+  const [qtys, setQtys] = useState<Record<string, string>>(() => Object.fromEntries(tr.items.map((i) => [i.productId, String(i.qty)])))
+  const edited = canEdit && tr.items.some((i) => Number(qtys[i.productId] || 0) !== i.qty)
   const short = !ship && tr.items.some((i) => Number(got[i.productId] || 0) < i.qty)
   const bad = !ship && tr.items.some((i) => got[i.productId] === '' || Number(got[i.productId]) > i.qty || Number(got[i.productId]) < 0)
   const save = async () => {
     if (bad) return toast.error(t('transfers.receivedInvalid'))
     if (short && note.trim().length < 3) return toast.error(t('transfers.shortNoteRequired'))
+    if (canEdit && !tr.items.some((i) => Number(qtys[i.productId] || 0) > 0)) return toast.error(t('transfers.keepOne'))
     setBusy(true)
     try {
       await setStatus(
         tr.id,
         action,
         ship
-          ? canPrice
-            ? { prices: tr.items.map((i) => ({ productId: i.productId, price: Number(prices[i.productId]) || 0 })).filter((x) => x.price > 0) }
-            : undefined
+          ? {
+              ...(canPrice ? { prices: tr.items.map((i) => ({ productId: i.productId, price: Number(prices[i.productId]) || 0 })).filter((x) => x.price > 0) } : {}),
+              ...(edited ? { items: tr.items.map((i) => ({ productId: i.productId, qty: Number(qtys[i.productId]) || 0 })) } : {}),
+            }
           : { received: tr.items.map((i) => ({ productId: i.productId, qty: Number(got[i.productId]) })), note: note.trim() },
       )
       toast.success(t('transfers.updated', { code: tr.code, status: t(`transferStatus.${action}`) }))
@@ -631,6 +637,7 @@ function TransferActionModal({ tr, action, onClose, onDone }: { tr: Transfer; ac
       }
     >
       <p className="mb-3 text-[13px] text-slate-600">{t(ship ? (canPrice ? 'transfers.shipPriceHelp' : 'transfers.shipText') : 'transfers.receiveHelp')}</p>
+      {canEdit && <p className="mb-3 text-[12.5px] text-slate-500">{t('transfers.editHelp')}</p>}
       <div className="overflow-x-auto rounded-xl border border-line">
         <table className="w-full min-w-[420px] text-[13px]">
           <thead className="bg-slate-50 text-left text-[11.5px] text-slate-500">
@@ -648,7 +655,28 @@ function TransferActionModal({ tr, action, onClose, onDone }: { tr: Transfer; ac
               return (
                 <tr key={i.productId}>
                   <td className="px-3 py-2 font-medium text-slate-800">{p?.name}</td>
-                  <td className="tabular px-3 py-2 text-right">{num(i.qty)}</td>
+                  {canEdit ? (
+                    <td className="px-3 py-1.5 text-right">
+                      <div className="flex items-center justify-end gap-1.5">
+                        <AmountInput
+                          decimals
+                          className={cn('tabular h-9 w-24 text-right', Number(qtys[i.productId] || 0) !== i.qty && 'border-amber-400 bg-amber-50')}
+                          value={qtys[i.productId] ?? ''}
+                          onValueChange={(v) => setQtys((x) => ({ ...x, [i.productId]: v }))}
+                        />
+                        <button
+                          type="button"
+                          title={t('transfers.removeLine')}
+                          onClick={() => setQtys((x) => ({ ...x, [i.productId]: '0' }))}
+                          className="grid size-8 cursor-pointer place-items-center rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600"
+                        >
+                          <Trash2 className="size-4" />
+                        </button>
+                      </div>
+                    </td>
+                  ) : (
+                    <td className="tabular px-3 py-2 text-right">{num(i.qty)}</td>
+                  )}
                   {canPrice && (
                     <td className="px-3 py-1.5 text-right">
                       <AmountInput

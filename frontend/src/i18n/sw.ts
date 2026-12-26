@@ -625,6 +625,9 @@ const sw = {
   },
   transfers: {
     shortTitle: 'Kilichopokelewa ni pungufu ya kilichotumwa',
+    editHelp: 'Unaweza kubadilisha idadi, au kuweka 0 kuondoa bidhaa, kabla ya kuidhinisha.',
+    keepOne: 'Acha angalau bidhaa moja, au kataa uhamisho.',
+    removeLine: 'Ondoa',
     waitingPrice: 'Bidhaa {{n}} zinasubiri Meneja Mkuu au Mhasibu aweke bei',
     deleteTitle: 'Futa uhamisho {{code}}?',
     deleteText: 'Bado haujaidhinishwa, kwa hiyo hakuna stoo iliyohamishwa.',
@@ -1492,6 +1495,7 @@ const sw = {
     stale: 'Kumbukumbu hii imeshabadilishwa na mtu mwingine. Onyesha upya ukurasa.',
     transfer_action_denied: 'Huwezi kufanya mabadiliko haya kwenye uhamisho huu.',
     not_priced: 'Baadhi ya bidhaa bado hazina bei ya kuuza. Subiri Meneja Mkuu au Mhasibu aweke bei.',
+    transfer_empty: 'Acha angalau bidhaa moja kwenye uhamisho, au ukatae.',
     transfer_not_deletable: 'Uhamisho unaosubiri idhini pekee ndio unaoweza kufutwa.',
     reason_required: 'Andika sababu ya mabadiliko haya.',
     sale_empty: 'Acha angalau bidhaa moja, au futa mauzo yote.',

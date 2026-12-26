@@ -627,6 +627,9 @@ const en: Dict = {
   },
   transfers: {
     shortTitle: 'Less was received than was sent',
+    editHelp: 'You can change a quantity, or set it to 0 to remove the product, before approving.',
+    keepOne: 'Leave at least one product, or reject the transfer.',
+    removeLine: 'Remove',
     waitingPrice: '{{n}} product(s) waiting for the General Manager or Accountant to set prices',
     deleteTitle: 'Delete transfer {{code}}?',
     deleteText: 'It has not been approved yet, so no stock has moved.',
@@ -1486,6 +1489,7 @@ const en: Dict = {
     stale: 'Someone else has already changed this record. Refresh the page.',
     transfer_action_denied: 'You cannot make this change to this transfer.',
     not_priced: 'Some products have no selling price yet. Wait for the General Manager or the Accountant to set it.',
+    transfer_empty: 'Leave at least one product in the transfer, or reject it.',
     transfer_not_deletable: 'Only a transfer still waiting for approval can be deleted.',
     reason_required: 'Write the reason for this change.',
     sale_empty: 'Keep at least one product, or delete the whole sale.',

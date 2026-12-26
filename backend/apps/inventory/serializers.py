@@ -334,6 +334,30 @@ def transfer_actions(tr: Transfer, user) -> list[str]:
     return []
 
 
+def _edit_items(tr: Transfer, items: dict):
+    """General Manager changes quantities (0 / missing = removed) before approving. items: {product_id: qty}"""
+    kept = 0
+    for it in tr.items.select_related('product'):
+        raw = items.get(str(it.product_id))
+        try:
+            qty = Decimal(str(raw or 0))
+        except Exception:
+            raise BusinessError('Enter a valid quantity.', code='received_invalid')
+        if qty <= 0:
+            it.delete()
+            continue
+        # stock free at the sending branch, not counting what this transfer itself holds
+        free = free_to_transfer(it.product, tr.from_branch) + it.qty
+        if qty > free:
+            raise BusinessError(f'Only {free.normalize():f} of {it.product.name} available at the sending branch.', code='exceeds_available')
+        if qty != it.qty:
+            it.qty = qty
+            it.save(update_fields=['qty'])
+        kept += 1
+    if not kept:
+        raise BusinessError('Leave at least one product in the transfer, or reject it.', code='transfer_empty')
+
+
 def _ship(tr: Transfer, user):
     for it in tr.items.select_related('product'):
         apply_stock(product=it.product, branch=tr.from_branch, change=-it.qty, reason=StockMovement.Reason.TRANSFER_OUT, ref=tr.code, user=user)
@@ -342,7 +366,7 @@ def _ship(tr: Transfer, user):
     TransferEvent.objects.create(transfer=tr, status=Transfer.Status.SHIPPED, by=user)
 
 
-def change_transfer_status(tr: Transfer, new_status: str, user, prices: dict | None = None, received: dict | None = None, note: str = ''):
+def change_transfer_status(tr: Transfer, new_status: str, user, prices: dict | None = None, received: dict | None = None, note: str = '', items: dict | None = None):
     """prices: {product_id: selling price at the receiving branch} set by the General Manager on approval.
     received: {product_id: quantity counted on arrival}; missing products count as fully received."""
     if new_status not in transfer_actions(tr, user):
@@ -351,6 +375,8 @@ def change_transfer_status(tr: Transfer, new_status: str, user, prices: dict | N
         tr = Transfer.objects.select_for_update().get(pk=tr.pk)
         if new_status not in transfer_actions(tr, user):  # re-check after lock
             raise BusinessError('This transfer has already changed.', code='stale')
+        if items is not None and new_status == 'shipped' and user.role == 'admin':
+            _edit_items(tr, items)
         short = False
         for it in tr.items.select_related('product'):
             pid = str(it.product_id)

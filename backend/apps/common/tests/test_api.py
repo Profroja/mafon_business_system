@@ -855,6 +855,18 @@ class TesterFeedbackTests(Base):
         self.assertEqual(r.status_code, 201, r.content)
         self.assertEqual(c.delete(f"/api/transfers/{r.json()['id']}").status_code, 204)
 
+    def test_manager_edits_quantity_on_approval(self):
+        r = self.client_for(self.mgr1).post('/api/transfers', {'fromBranchId': str(self.main.pk), 'toBranchId': str(self.b1.pk), 'items': [{'productId': str(self.prod.pk), 'qty': 10}]}, format='json')
+        tid = r.json()['id']
+        before = self.qty(self.main)
+        r = self.client_for(self.admin).post(f'/api/transfers/{tid}/status', {'status': 'shipped', 'items': [{'productId': str(self.prod.pk), 'qty': 4}]}, format='json')
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(r.json()['items'][0]['qty'], 4)
+        self.assertEqual(self.qty(self.main), before - 4)
+        r = self.client_for(self.mgr1).post('/api/transfers', {'fromBranchId': str(self.main.pk), 'toBranchId': str(self.b1.pk), 'items': [{'productId': str(self.prod.pk), 'qty': 1}]}, format='json')
+        r = self.client_for(self.admin).post(f"/api/transfers/{r.json()['id']}/status", {'status': 'shipped', 'items': [{'productId': str(self.prod.pk), 'qty': 0}]}, format='json')
+        self.assertEqual(r.json()['code'], 'transfer_empty')
+
     def test_expense_batch(self):
         c = self.client_for(self.mgr1)
         base = {'date': timezone.now().isoformat(), 'branchId': str(self.b1.pk), 'payee': ''}
