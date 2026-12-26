@@ -2,8 +2,8 @@ import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ArrowRight, PackageCheck, Plus, Trash2, TriangleAlert, Truck, X } from 'lucide-react'
 import { ArrowLeftRight as HdrArrowLeftRight } from 'lucide-react'
-import { toast } from '@/lib/alert'
-import { fieldErrors, toastError } from '@/lib/errors'
+import { confirmAlert, toast } from '@/lib/alert'
+import { errorMessage, fieldErrors, toastError } from '@/lib/errors'
 import { AmountInput, Button, Card, Field, PageHeader, Select, Textarea, CardHeader } from '@/components/ui/primitives'
 import { DataTable, TwoLine, type Column } from '@/components/ui/DataTable'
 import { FilterSelect, SearchBox, Toolbar } from '@/components/ui/Toolbar'
@@ -22,6 +22,13 @@ type Action = 'shipped' | 'received' | 'rejected'
  * Simple flow (same rules as transfer_actions() on the server):
  * the General Manager approves & ships in one step, then the receiving branch marks it received.
  */
+/** same rule as can_delete_transfer() on the server */
+function canDelete(t: Transfer, u: User) {
+  if (t.status !== 'pending') return false
+  if (u.role === 'admin' || t.requestedBy === u.id) return true
+  return (u.role === 'storekeeper' || u.role === 'branch_manager') && u.branchId === t.fromBranchId
+}
+
 function nextAction(t: Transfer, u: User): Action | null {
   if ((t.status === 'pending' || t.status === 'approved') && u.role === 'admin') return 'shipped'
   if (t.status === 'shipped' && (u.role === 'admin' || (u.branchId === t.toBranchId && (u.role === 'branch_manager' || u.role === 'storekeeper')))) return 'received'
@@ -42,6 +49,7 @@ export default function Transfers() {
   const branches = useData((s) => s.branches)
   const all = useData((s) => s.transfers)
   const setStatus = useData((s) => s.setTransferStatus)
+  const deleteTransfer = useData((s) => s.deleteTransfer)
 
   const [q, setQ] = useState('')
   const [view, setView] = useState('all')
@@ -259,14 +267,36 @@ export default function Transfers() {
           title={t('transfers.details')}
           subtitle={`${selected.code} · ${fmtDate(selected.date)}`}
           footer={
-            nextAction(selected, user) && (
+            (nextAction(selected, user) || canDelete(selected, user)) && (
               <>
+                {canDelete(selected, user) && (
+                  <Button
+                    variant="secondary"
+                    icon={Trash2}
+                    onClick={() =>
+                      confirmAlert({
+                        title: t('transfers.deleteTitle', { code: selected.code }),
+                        text: t('transfers.deleteText'),
+                        confirmLabel: t('common.delete'),
+                        tone: 'danger',
+                        action: () => deleteTransfer(selected.id),
+                        describeError: errorMessage,
+                      }).then((ok) => {
+                        if (!ok) return
+                        setSelectedId(null)
+                        toast.success(t('transfers.deleted', { code: selected.code }))
+                      })
+                    }
+                  >
+                    {t('common.delete')}
+                  </Button>
+                )}
                 {user.role === 'admin' && selected.status !== 'shipped' && (
                   <Button variant="secondary" icon={X} onClick={() => setPending({ tr: selected, action: 'rejected' })}>
                     {t('transfers.reject')}
                   </Button>
                 )}
-                {actionButton(selected, 'md')}
+                {nextAction(selected, user) && actionButton(selected, 'md')}
               </>
             )
           }
@@ -357,7 +387,10 @@ function NewTransferModal({ onClose }: { onClose: () => void }) {
       .reduce((a, x) => a + x.items.filter((i) => i.productId === id).reduce((b, i) => b + i.qty, 0), 0)
   const stockAt = (id: string) => Math.max(0, onHand(id) - reserved(id))
   const inList = (id: string) => lines.find((l) => l.productId === id)?.qty ?? 0
-  const offered = products.filter((p) => stockAt(p.id) - inList(p.id) > 0)
+  // products without a selling price at every branch wait for the General Manager / Accountant
+  const withStock = products.filter((p) => stockAt(p.id) - inList(p.id) > 0)
+  const offered = withStock.filter((p) => p.priced !== false)
+  const waiting = withStock.filter((p) => p.priced === false)
   const available = productId ? stockAt(productId) - inList(productId) : 0
   const held = productId ? reserved(productId) : 0
   const product = products.find((p) => p.id === productId)
@@ -475,6 +508,15 @@ function NewTransferModal({ onClose }: { onClose: () => void }) {
             options={offered.map((p) => ({ value: p.id, label: p.name, hint: num(stockAt(p.id)), keywords: p.sku }))}
           />
         </Field>
+        {waiting.length > 0 && (
+          <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] text-amber-900">
+            <TriangleAlert className="mt-0.5 size-4 shrink-0" />
+            <div>
+              <p className="font-semibold">{t('transfers.waitingPrice', { n: waiting.length })}</p>
+              <p className="mt-0.5">{waiting.map((p) => p.name).join(', ')}</p>
+            </div>
+          </div>
+        )}
         <div className="flex items-end gap-2">
           <Field label={t('transfers.qty')} required error={errors.qty} className="flex-1">
             <AmountInput decimals value={qty} onValueChange={setQty} placeholder="0" invalid={!!errors.qty} className="tabular" />

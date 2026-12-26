@@ -61,6 +61,18 @@ export const toast: Notify = Object.assign((title: string, opts?: Opts) => fire(
   info: (title: string, opts?: Opts) => fire('info', title, opts),
 })
 
+/** Notice popup with a single OK button. */
+export async function infoAlert(o: { title: string; text: string }) {
+  await base.fire({
+    icon: 'info',
+    title: o.title,
+    text: o.text,
+    confirmButtonText: t('common.ok'),
+    customClass: { popup: 'mafon-swal', confirmButton: 'swal-btn swal-btn-primary' },
+  })
+  flushQueued()
+}
+
 /**
  * Question popup. `action` runs while the popup shows a spinner; if it throws, the message from
  * `describeError` appears inside the popup and it stays open. Resolves true when the action succeeded.

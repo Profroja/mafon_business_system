@@ -392,6 +392,8 @@ const en: Dict = {
     saved: 'Prices of {{name}} saved',
     notSet: 'Not set',
     managerSets: 'Prices are set by the General Manager or the Accountant.',
+    waitTitle: 'Waiting for prices',
+    waitText: '{{name}} is saved. The General Manager or the Accountant will now set its selling price for every branch. It cannot be transferred until then.',
   },
   split: {
     help: 'Enter how much was paid with each method. The parts must add up to the total.',
@@ -617,6 +619,10 @@ const en: Dict = {
   },
   transfers: {
     shortTitle: 'Less was received than was sent',
+    waitingPrice: '{{n}} product(s) waiting for the General Manager or Accountant to set prices',
+    deleteTitle: 'Delete transfer {{code}}?',
+    deleteText: 'It has not been approved yet, so no stock has moved.',
+    deleted: 'Transfer {{code}} deleted',
     receivedN: 'Received {{n}}',
     receivedInvalid: 'Enter how many arrived (not more than was sent).',
     shortNoteRequired: 'Explain why less arrived.',
@@ -1471,6 +1477,8 @@ const en: Dict = {
     no_main_store: 'There is no Main Store yet. Set one branch as the Main Store first.',
     stale: 'Someone else has already changed this record. Refresh the page.',
     transfer_action_denied: 'You cannot make this change to this transfer.',
+    not_priced: 'Some products have no selling price yet. Wait for the General Manager or the Accountant to set it.',
+    transfer_not_deletable: 'Only a transfer still waiting for approval can be deleted.',
     reason_required: 'Write the reason for this change.',
     sale_empty: 'Keep at least one product, or delete the whole sale.',
     discount_too_large: 'The discount is larger than the total.',

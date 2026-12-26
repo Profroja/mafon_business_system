@@ -71,6 +71,7 @@ class ProductSerializer(serializers.ModelSerializer):
         data = super().to_representation(instance)
         user = self.context['request'].user
         data['branch_prices'] = {str(bp.branch_id): bp.price for bp in instance.branch_prices.all()}
+        data['priced'] = is_priced(instance)  # everyone may know this, even without seeing the price
         if not sees_costs(user):
             data['buy_price'] = 0  # only the General Manager, Accountant and Auditor see buying prices
         if not sees_sell_prices(user):
@@ -245,6 +246,9 @@ class TransferSerializer(serializers.ModelSerializer):
         user = self.context['request'].user
         if user.role not in ('admin',) and user.branch_id not in (attrs['from_branch'].pk, attrs['to_branch'].pk):
             raise serializers.ValidationError({'from_branch_id': 'A transfer must involve your branch.'})
+        unpriced = [it['product'].name for it in attrs['items'] if not is_priced(it['product'])]
+        if unpriced:
+            raise BusinessError(f'Waiting for the General Manager or Accountant to set the price of: {", ".join(unpriced)}.', code='not_priced')
         # stock already asked for in transfers awaiting approval is spoken for
         for it in attrs['items']:
             free = free_to_transfer(it['product'], attrs['from_branch'])
@@ -263,6 +267,24 @@ class TransferSerializer(serializers.ModelSerializer):
             if user.role == 'admin':  # the General Manager's own transfer is approved and sent at once
                 _ship(tr, user)
         return tr
+
+
+def is_priced(product) -> bool:
+    """A product can move between branches only once it has a selling price at every branch."""
+    if product.sell_price and product.sell_price > 0:
+        return True  # the default price covers every branch
+    priced = {bp.branch_id for bp in product.branch_prices.all() if bp.price > 0}
+    return all(b in priced for b in Branch.objects.filter(status='active').values_list('pk', flat=True))
+
+
+def can_delete_transfer(tr: Transfer, user) -> bool:
+    """A transfer still waiting for approval can be deleted by whoever asked for it,
+    the sending branch's storekeeper or supervisor, or the General Manager."""
+    if tr.status != Transfer.Status.PENDING:
+        return False
+    if user.role == 'admin' or tr.requested_by_id == user.pk:
+        return True
+    return user.role in ('storekeeper', 'branch_manager') and user.branch_id == tr.from_branch_id
 
 
 def free_to_transfer(product, branch) -> Decimal:

@@ -390,6 +390,8 @@ const sw = {
     saved: 'Bei za {{name}} zimehifadhiwa',
     notSet: 'Haijawekwa',
     managerSets: 'Bei zinawekwa na Meneja Mkuu au Mhasibu.',
+    waitTitle: 'Inasubiri bei',
+    waitText: '{{name}} imehifadhiwa. Sasa Meneja Mkuu au Mhasibu ataweka bei yake ya kuuza kwa kila tawi. Haiwezi kuhamishwa mpaka bei iwekwe.',
   },
   split: {
     help: 'Weka kiasi kilicholipwa kwa kila njia. Jumla lazima ilingane na jumla ya mauzo.',
@@ -615,6 +617,10 @@ const sw = {
   },
   transfers: {
     shortTitle: 'Kilichopokelewa ni pungufu ya kilichotumwa',
+    waitingPrice: 'Bidhaa {{n}} zinasubiri Meneja Mkuu au Mhasibu aweke bei',
+    deleteTitle: 'Futa uhamisho {{code}}?',
+    deleteText: 'Bado haujaidhinishwa, kwa hiyo hakuna stoo iliyohamishwa.',
+    deleted: 'Uhamisho {{code}} umefutwa',
     receivedN: 'Imepokelewa {{n}}',
     receivedInvalid: 'Weka idadi iliyofika (isizidi iliyotumwa).',
     shortNoteRequired: 'Eleza kwa nini kimefika pungufu.',
@@ -1477,6 +1483,8 @@ const sw = {
     no_main_store: 'Bado hakuna Stoo Kuu. Weka tawi moja kuwa Stoo Kuu kwanza.',
     stale: 'Kumbukumbu hii imeshabadilishwa na mtu mwingine. Onyesha upya ukurasa.',
     transfer_action_denied: 'Huwezi kufanya mabadiliko haya kwenye uhamisho huu.',
+    not_priced: 'Baadhi ya bidhaa bado hazina bei ya kuuza. Subiri Meneja Mkuu au Mhasibu aweke bei.',
+    transfer_not_deletable: 'Uhamisho unaosubiri idhini pekee ndio unaoweza kufutwa.',
     reason_required: 'Andika sababu ya mabadiliko haya.',
     sale_empty: 'Acha angalau bidhaa moja, au futa mauzo yote.',
     discount_too_large: 'Punguzo ni kubwa kuliko jumla.',

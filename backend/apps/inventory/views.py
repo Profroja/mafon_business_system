@@ -4,6 +4,7 @@ from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 
 from apps.common.access import can_manage_products, sets_prices
+from apps.common.errors import BusinessError
 from apps.common.viewsets import CreateListRetrieve, ScopedViewSet
 
 from decimal import Decimal
@@ -17,7 +18,7 @@ from .models import Product, StockCount, StockLevel, StockMovement, StockReceipt
 from .services import apply_stock
 from .serializers import (
     AddStockSerializer, PricesSerializer, ProductSerializer, save_prices, StockCountSerializer, StockLevelSerializer, StockReceiptSerializer,
-    SupplierSerializer, TransferSerializer, change_transfer_status,
+    SupplierSerializer, TransferSerializer, change_transfer_status, can_delete_transfer,
 )
 
 
@@ -122,6 +123,13 @@ class TransferViewSet(CreateListRetrieve, ScopedViewSet):
         tr = change_transfer_status(self.get_object(), v['status'], request.user, prices={str(r.get('product_id')): int(r.get('price') or 0) for r in v.get('prices') or []}, received={str(r.get('product_id')): r.get('qty') for r in v.get('received') or []}, note=v['note'])
         tr = self.get_queryset().get(pk=tr.pk)
         return Response(TransferSerializer(tr, context=self.get_serializer_context()).data)
+
+    def destroy(self, request, pk=None):
+        tr = self.get_object()
+        if not can_delete_transfer(tr, request.user):
+            raise BusinessError('Only a transfer still waiting for approval can be deleted.', code='transfer_not_deletable', status_code=403)
+        tr.delete()
+        return Response(status=204)
 
 
 class StockCountViewSet(CreateListRetrieve, ScopedViewSet):

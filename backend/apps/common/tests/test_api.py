@@ -836,6 +836,21 @@ class TesterFeedbackTests(Base):
         self.assertTrue(r.json()['short'])
         self.assertEqual(self.qty(self.b1), 18)
 
+    def test_transfer_waits_for_price_and_pending_delete(self):
+        from apps.inventory.models import Product, StockLevel
+
+        np = Product.objects.create(name='Unpriced', sku='UNP-1', category=self.prod.category, unit=self.prod.unit, sell_price=0, buy_price=0)
+        StockLevel.objects.create(product=np, branch=self.main, qty=5)
+        c = self.client_for(self.store1)
+        self.assertFalse(c.get(f'/api/products/{np.pk}').json()['priced'])
+        body = {'fromBranchId': str(self.main.pk), 'toBranchId': str(self.b1.pk), 'items': [{'productId': str(np.pk), 'qty': 1}]}
+        self.assertEqual(c.post('/api/transfers', body, format='json').json()['code'], 'not_priced')
+        np.sell_price = 5000
+        np.save()
+        r = c.post('/api/transfers', body, format='json')
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertEqual(c.delete(f"/api/transfers/{r.json()['id']}").status_code, 204)
+
     def test_expense_batch(self):
         c = self.client_for(self.mgr1)
         base = {'date': timezone.now().isoformat(), 'branchId': str(self.b1.pk), 'payee': ''}

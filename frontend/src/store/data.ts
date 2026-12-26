@@ -128,6 +128,8 @@ interface DataState {
     e: { date: string; purpose: string; amount: number; payee: string; note: string; paidFrom?: 'takings' | 'safe'; receiptFile?: string | null; reason: string },
   ) => Promise<Expense>
   addReceipt: (r: Omit<StockReceipt, 'id' | 'code' | 'receivedBy'>) => Promise<StockReceipt>
+  /** a transfer still waiting for approval */
+  deleteTransfer: (id: string) => Promise<void>
   addTransfer: (t: Pick<Transfer, 'fromBranchId' | 'toBranchId' | 'items' | 'note'>) => Promise<Transfer>
   setTransferStatus: (id: string, status: TransferStatus, extra?: { prices?: { productId: string; price: number }[]; received?: { productId: string; qty: number }[]; note?: string }) => Promise<void>
   /** General Manager / Accountant: buying price, default selling price and the price at each branch (0 = default) */
@@ -272,6 +274,10 @@ export const useData = create<DataState>((set, getState) => ({
     const product = await post<Product>(`/products/${id}/prices`, p)
     set((s) => ({ products: upsert(s.products, product) }))
     return product
+  },
+  deleteTransfer: async (id) => {
+    await del(`/transfers/${id}`)
+    set((s) => ({ transfers: s.transfers.filter((x) => x.id !== id) }))
   },
   setTransferStatus: async (id, status, extra) => {
     const tr = await post<Transfer>(`/transfers/${id}/status`, { status, ...extra })

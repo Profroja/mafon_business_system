@@ -75,6 +75,8 @@ export interface Product {
   sellPrice: number
   /** selling price at a branch, by branch id; missing = the default sellPrice */
   branchPrices?: Record<string, number>
+  /** has a selling price at every branch; transfers wait until it does */
+  priced?: boolean
   minStock: number
   description: string
   image: string | null

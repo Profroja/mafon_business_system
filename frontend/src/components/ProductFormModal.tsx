@@ -1,7 +1,7 @@
 import { useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Check, ImagePlus, Plus, Save, Trash2, Warehouse, X } from 'lucide-react'
-import { toast } from '@/lib/alert'
+import { infoAlert, toast } from '@/lib/alert'
 import { fieldErrors, toastError } from '@/lib/errors'
 import { AmountInput, Button, Field, Input, Select } from '@/components/ui/primitives'
 import { Modal } from '@/components/ui/overlays'
@@ -129,6 +129,11 @@ export function ProductFormModal({ product, onClose }: { product?: Product; onCl
       } else {
         await addProduct(data, Number(f.initialQty) > 0 && f.initialBranch ? { branchId: f.initialBranch, qty: Number(f.initialQty) } : undefined)
         toast.success(t('product.saved', { name: data.name }))
+        if (!canPrice) {
+          onClose()
+          await infoAlert({ title: t('prices.waitTitle'), text: t('prices.waitText', { name: data.name }) })
+          return
+        }
       }
       onClose()
     } catch (err) {
