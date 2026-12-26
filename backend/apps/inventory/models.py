@@ -48,6 +48,23 @@ class BranchPrice(models.Model):
         constraints = [models.UniqueConstraint(fields=['product', 'branch'], name='uniq_price_product_branch')]
 
 
+class PriceChange(models.Model):
+    """History of every price change. Sales keep the price they were sold at; this shows when each price applied.
+    kind: buy = buying price, sell = default selling price, branch = selling price at one branch."""
+
+    product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name='price_changes')
+    kind = models.CharField(max_length=6)
+    branch = models.ForeignKey('org.Branch', null=True, blank=True, on_delete=models.CASCADE, related_name='+')
+    old_price = models.PositiveBigIntegerField(default=0)
+    new_price = models.PositiveBigIntegerField(default=0)
+    by = models.ForeignKey(User, null=True, on_delete=models.SET_NULL, related_name='+')
+    at = models.DateTimeField(auto_now_add=True)
+    source = models.CharField(max_length=10, default='prices')  # prices / product / transfer
+
+    class Meta:
+        ordering = ['-at']
+
+
 class StockLevel(models.Model):
     product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name='levels')
     branch = models.ForeignKey('org.Branch', on_delete=models.CASCADE, related_name='stock')

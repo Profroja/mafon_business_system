@@ -818,6 +818,10 @@ class TesterFeedbackTests(Base):
         r = self.client_for(self.acc).post(f'/api/products/{self.prod.pk}/prices', {'buyPrice': 21000, 'branchPrices': [{'branchId': str(self.b1.pk), 'price': 30000}]}, format='json')
         self.assertEqual(r.status_code, 200, r.content)
         self.assertEqual(r.json()['branchPrices'], {str(self.b1.pk): 30000})
+        h = self.client_for(self.acc).get(f'/api/products/{self.prod.pk}/price-history').json()
+        self.assertEqual({(x['kind'], x['newPrice']) for x in h}, {('buy', 21000), ('branch', 30000)})
+        self.assertEqual(self.client_for(self.store1).get(f'/api/products/{self.prod.pk}/price-history').status_code, 403)
+        self.assertEqual([x['kind'] for x in self.client_for(self.mgr1).get(f'/api/products/{self.prod.pk}/price-history').json()], ['branch'])
 
     def test_transfer_price_on_approval_and_short_receipt(self):
         c = self.client_for(self.mgr1)

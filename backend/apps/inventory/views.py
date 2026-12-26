@@ -17,7 +17,7 @@ from apps.common.viewsets import check_branch
 from .models import Product, StockCount, StockLevel, StockMovement, StockReceipt, Supplier, Transfer
 from .services import apply_stock
 from .serializers import (
-    AddStockSerializer, PricesSerializer, ProductSerializer, save_prices, StockCountSerializer, StockLevelSerializer, StockReceiptSerializer,
+    AddStockSerializer, PricesSerializer, ProductSerializer, save_prices, price_history, StockCountSerializer, StockLevelSerializer, StockReceiptSerializer,
     SupplierSerializer, TransferSerializer, change_transfer_status, can_delete_transfer,
 )
 
@@ -51,9 +51,21 @@ class ProductViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.Cr
         s = PricesSerializer(data=request.data)
         s.is_valid(raise_exception=True)
         product = self.get_object()
-        save_prices(product, s.validated_data)
+        save_prices(product, s.validated_data, request.user)
         product = self.get_queryset().get(pk=product.pk)
         return Response(ProductSerializer(product, context=self.get_serializer_context()).data)
+
+    @action(detail=True, methods=['get'], url_path='price-history')
+    def price_history(self, request, pk=None):
+        """Every price change of the product; only those who see prices may read it."""
+        from apps.common.access import sees_sell_prices, sees_costs
+
+        if not sees_sell_prices(request.user):
+            raise PermissionDenied()
+        rows = price_history(self.get_object())
+        if not sees_costs(request.user):
+            rows = [r for r in rows if r['kind'] != 'buy']
+        return Response(rows)
 
 
 class StockLevelViewSet(mixins.ListModelMixin, ScopedViewSet):

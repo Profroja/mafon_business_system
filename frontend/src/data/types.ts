@@ -83,6 +83,18 @@ export interface Product {
   createdAt: string
 }
 
+export interface PriceChange {
+  id: string
+  /** buy = buying price, sell = default selling price, branch = selling price at one branch */
+  kind: 'buy' | 'sell' | 'branch'
+  branchId: string | null
+  oldPrice: number
+  newPrice: number
+  by: string | null
+  at: string
+  source: string
+}
+
 export interface StockLevel {
   productId: string
   branchId: string

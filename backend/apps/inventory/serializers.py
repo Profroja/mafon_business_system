@@ -12,7 +12,7 @@ from apps.common.viewsets import check_branch
 from apps.org.models import Branch, Category, Unit
 
 from .models import (
-    BranchPrice, Product, StockCount, StockCountLine, StockLevel, StockMovement, StockReceipt, StockReceiptItem,
+    BranchPrice, PriceChange, Product, StockCount, StockCountLine, StockLevel, StockMovement, StockReceipt, StockReceiptItem,
     Supplier, Transfer, TransferEvent, TransferItem,
 )
 from .services import apply_stock, set_stock
@@ -93,6 +93,8 @@ class ProductSerializer(serializers.ModelSerializer):
             if not validated_data.get('sku'):
                 validated_data['sku'] = next_product_code()
             product = super().create(validated_data)
+            for f in ('buy_price', 'sell_price'):
+                log_price(product, f.split('_')[0], 0, getattr(product, f), user, source='product')
             if initial and initial['qty'] > 0:
                 check_branch(user, initial['branch'])
                 apply_stock(product=product, branch=initial['branch'], change=initial['qty'], reason=StockMovement.Reason.OPENING, ref=product.sku, user=user)
@@ -103,6 +105,9 @@ class ProductSerializer(serializers.ModelSerializer):
         self._keep_prices(validated_data)
         if not validated_data.get('sku'):
             validated_data.pop('sku', None)  # keep the code it already has
+        for f in ('buy_price', 'sell_price'):
+            if f in validated_data:
+                log_price(instance, f.split('_')[0], getattr(instance, f), validated_data[f], self.context['request'].user, source='product')
         return super().update(instance, validated_data)
 
 
@@ -114,10 +119,25 @@ class PricesSerializer(serializers.Serializer):
     branch_prices = serializers.ListField(child=serializers.DictField(), required=False)  # [{branch_id, price}]
 
 
-def save_prices(product: Product, data: dict):
+def log_price(product, kind, old, new, user, branch=None, source='prices'):
+    if int(old or 0) != int(new or 0):
+        PriceChange.objects.create(product=product, kind=kind, branch=branch, old_price=int(old or 0), new_price=int(new or 0), by=user, source=source)
+
+
+def set_branch_price(product, branch, price: int, user, source='prices'):
+    old = BranchPrice.objects.filter(product=product, branch=branch).values_list('price', flat=True).first() or 0
+    if price > 0:
+        BranchPrice.objects.update_or_create(product=product, branch=branch, defaults={'price': price})
+    else:
+        BranchPrice.objects.filter(product=product, branch=branch).delete()
+    log_price(product, 'branch', old, price, user, branch=branch, source=source)
+
+
+def save_prices(product: Product, data: dict, user=None):
     with transaction.atomic():
         fields = [f for f in ('buy_price', 'sell_price') if f in data]
         for f in fields:
+            log_price(product, f.split('_')[0], getattr(product, f), data[f], user)
             setattr(product, f, data[f])
         if fields:
             product.save(update_fields=[*fields, 'updated_at'])
@@ -126,10 +146,14 @@ def save_prices(product: Product, data: dict):
             branch = Branch.objects.filter(pk=branch_id).first() if branch_id else None
             if branch is None:
                 continue
-            if price > 0:
-                BranchPrice.objects.update_or_create(product=product, branch=branch, defaults={'price': price})
-            else:
-                BranchPrice.objects.filter(product=product, branch=branch).delete()
+            set_branch_price(product, branch, price, user)
+
+
+def price_history(product) -> list[dict]:
+    return [
+        {'id': str(c.pk), 'kind': c.kind, 'branch_id': str(c.branch_id) if c.branch_id else None, 'old_price': c.old_price, 'new_price': c.new_price, 'by': str(c.by_id) if c.by_id else None, 'at': c.at, 'source': c.source}
+        for c in product.price_changes.all()[:200]
+    ]
 
 
 class StockLevelSerializer(serializers.ModelSerializer):
@@ -333,7 +357,7 @@ def change_transfer_status(tr: Transfer, new_status: str, user, prices: dict | N
             if new_status == 'shipped':
                 apply_stock(product=it.product, branch=tr.from_branch, change=-it.qty, reason=StockMovement.Reason.TRANSFER_OUT, ref=tr.code, user=user)
                 if prices and prices.get(pid) and sets_prices(user):
-                    BranchPrice.objects.update_or_create(product=it.product, branch=tr.to_branch, defaults={'price': int(prices[pid])})
+                    set_branch_price(it.product, tr.to_branch, int(prices[pid]), user, source='transfer')
             elif new_status == 'received':
                 raw = received.get(pid) if received else None
                 try:

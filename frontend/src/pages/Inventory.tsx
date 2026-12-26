@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { ArrowLeftRight, Boxes, ClipboardCheck, Package, PackageCheck, PackageX, Pencil, Plus, Tag, TriangleAlert } from 'lucide-react'
@@ -14,10 +14,11 @@ import { ProductThumb, StockBadge, stockState, useLookups, type StockState } fro
 import { useData, branchMin } from '@/store/data'
 import { abilities, canWrite, useCurrentUser, useScopeBranch } from '@/store/session'
 import { loc } from '@/i18n'
-import { stockFigures, type Product } from '@/data/types'
+import { stockFigures, type PriceChange, type Product } from '@/data/types'
+import { get } from '@/lib/api'
 import { AddQuantityModal } from '@/components/AddQuantityModal'
 import { ProductFormModal } from '@/components/ProductFormModal'
-import { cn, fmtDate, isoDay, num, priceAt, tzs, tzsCompact } from '@/lib/utils'
+import { cn, fmtDate, fmtDateTime, isoDay, num, priceAt, tzs, tzsCompact } from '@/lib/utils'
 import { ExportMenu } from '@/components/ExportMenu'
 import type { ReportDoc } from '@/lib/report'
 
@@ -111,7 +112,25 @@ export default function Inventory() {
             key: 'sell',
             header: <TwoLine text={t('inventory.sellPrice')} />,
             render: (r: Row) => (
-              <span className="font-medium text-slate-900">{priceAt(r.p, r.branchId) ? tzs(priceAt(r.p, r.branchId)) : <span className="text-amber-600">{t('prices.notSet')}</span>}</span>
+              <span className="font-medium text-slate-900">
+                {priceAt(r.p, r.branchId) ? (
+                  tzs(priceAt(r.p, r.branchId))
+                ) : canPrice ? (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    icon={Tag}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      setPricing(r.p)
+                    }}
+                  >
+                    {t('prices.set')}
+                  </Button>
+                ) : (
+                  <span className="text-amber-600">{t('prices.notSet')}</span>
+                )}
+              </span>
             ),
             sortValue: (r: Row) => priceAt(r.p, r.branchId),
             align: 'right' as const,
@@ -666,6 +685,13 @@ function PricesModal({ product, onClose }: { product: Product; onClose: () => vo
   const [sell, setSell] = useState(String(product.sellPrice || ''))
   const [per, setPer] = useState<Record<string, string>>(() => Object.fromEntries(branches.map((b) => [b.id, String(product.branchPrices?.[b.id] || '')])))
   const [busy, setBusy] = useState(false)
+  const L = useLookups()
+  const [history, setHistory] = useState<PriceChange[] | null>(null)
+  useEffect(() => {
+    get<PriceChange[]>(`/products/${product.id}/price-history`)
+      .then(setHistory)
+      .catch(() => setHistory([]))
+  }, [product.id])
   const save = async () => {
     setBusy(true)
     try {
@@ -686,6 +712,7 @@ function PricesModal({ product, onClose }: { product: Product; onClose: () => vo
     <Modal
       open
       onClose={onClose}
+      size="lg"
       title={t('prices.title')}
       subtitle={product.name}
       footer={
@@ -717,6 +744,40 @@ function PricesModal({ product, onClose }: { product: Product; onClose: () => vo
         ))}
       </div>
       <p className="mt-2 text-[12px] text-slate-500">{t('prices.emptyUsesDefault')}</p>
+
+      <p className="mt-6 mb-2 text-[12px] font-semibold tracking-wide text-slate-500 uppercase">{t('prices.history')}</p>
+      {history === null ? (
+        <p className="text-[13px] text-slate-500">{t('common.loading')}</p>
+      ) : history.length === 0 ? (
+        <p className="rounded-xl bg-slate-50 px-4 py-3 text-[13px] text-slate-500">{t('prices.noHistory')}</p>
+      ) : (
+        <div className="max-h-72 overflow-auto rounded-xl border border-line">
+          <table className="w-full text-[13px]">
+            <thead className="sticky top-0">
+              <tr className="bg-slate-50 text-left text-[12px] text-slate-700">
+                <th className="px-3 py-2 font-semibold">#</th>
+                <th className="px-3 py-2 font-semibold">{t('common.date')}</th>
+                <th className="px-3 py-2 font-semibold">{t('prices.which')}</th>
+                <th className="px-3 py-2 text-right font-semibold">{t('prices.oldPrice')}</th>
+                <th className="px-3 py-2 text-right font-semibold">{t('prices.newPrice')}</th>
+                <th className="px-3 py-2 font-semibold">{t('prices.changedBy')}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {history.map((h, i) => (
+                <tr key={h.id}>
+                  <td className="px-3 py-2 text-slate-500">{i + 1}</td>
+                  <td className="px-3 py-2 whitespace-nowrap">{fmtDateTime(h.at)}</td>
+                  <td className="px-3 py-2">{h.kind === 'buy' ? t('inventory.buyPrice') : h.kind === 'sell' ? t('prices.default') : (L.branch(h.branchId ?? '')?.name ?? '')}</td>
+                  <td className="tabular px-3 py-2 text-right text-slate-500">{h.oldPrice ? tzs(h.oldPrice) : '—'}</td>
+                  <td className="tabular px-3 py-2 text-right font-semibold text-slate-900">{h.newPrice ? tzs(h.newPrice) : t('prices.removed')}</td>
+                  <td className="px-3 py-2">{L.user(h.by ?? '')?.name ?? '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </Modal>
   )
 }
