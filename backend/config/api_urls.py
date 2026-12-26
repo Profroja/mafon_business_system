@@ -36,6 +36,7 @@ urlpatterns = [
     path('auth/me', accounts.MeView.as_view()),
     path('auth/password', accounts.PasswordView.as_view()),
     path('settings', org.CompanySettingsView.as_view()),
+    path('brand', org.BrandView.as_view()),
     path('ledger', LedgerView.as_view()),
     path('', include(router.urls)),
 ]

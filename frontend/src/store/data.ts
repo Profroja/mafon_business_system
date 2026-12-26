@@ -1,3 +1,4 @@
+import { setBrand } from '@/lib/brand'
 import { create } from 'zustand'
 import { del, get, patch, post } from '@/lib/api'
 import type {
@@ -204,6 +205,7 @@ export const useData = create<DataState>((set, getState) => ({
     const keys = Object.keys(collections) as CollectionKey[]
     const [settings, ...results] = await Promise.allSettled([get<CompanySettings>('/settings'), ...keys.map((k) => get<unknown[]>(collections[k]))])
     const next: Partial<DataState> = { ready: true, settings: settings.status === 'fulfilled' ? settings.value : emptySettings }
+    if (settings.status === 'fulfilled') setBrand(settings.value.name)
     keys.forEach((k, i) => {
       const r = results[i]
       ;(next as Record<string, unknown>)[k] = r.status === 'fulfilled' ? r.value : []
@@ -429,6 +431,7 @@ export const useData = create<DataState>((set, getState) => ({
   updateSettings: async (data) => {
     const settings = await patch<CompanySettings>('/settings', data)
     set({ settings })
+    setBrand(settings.name)
   },
 }))
 

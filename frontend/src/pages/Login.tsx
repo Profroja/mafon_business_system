@@ -1,4 +1,5 @@
-import { useState, type FormEvent } from 'react'
+import { brandParts, loadBrand, useBrand } from '@/lib/brand'
+import { useState, type FormEvent, useEffect } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { Eye, EyeOff, Lock, LogIn, User as UserIcon } from 'lucide-react'
@@ -9,21 +10,27 @@ import { useCurrentUser, useSession } from '@/store/session'
 import { errorMessage } from '@/lib/errors'
 
 function BrandMark() {
+  const b = brandParts(useBrand((s) => s.name))
   return (
     <div className="flex items-center justify-center gap-4">
       <svg viewBox="0 0 48 52" className="h-12 w-11" aria-hidden>
-        <path d="M2 40V4h8l14 19L38 4h8v36h-9V18L24 35 11 18v22z" fill="#0b1f3a" />
+        <text x="24" y="38" textAnchor="middle" fontSize="42" fontWeight="800" fill="#0b1f3a" fontFamily="inherit">
+          {b.initial}
+        </text>
         <rect x="2" y="46" width="44" height="4" rx="2" fill="#f59e0b" />
       </svg>
       <div className="leading-tight">
-        <p className="text-[26px] font-bold tracking-wide text-navy-900">MAFON</p>
-        <p className="text-[15px] font-medium tracking-[0.2em] text-slate-600">TANZANIA LTD</p>
+        <p className="text-[26px] font-bold tracking-wide text-navy-900">{b.main}</p>
+        <p className="text-[15px] font-medium tracking-[0.2em] text-slate-600">{b.rest}</p>
       </div>
     </div>
   )
 }
 
 export default function Login() {
+  useEffect(() => {
+    loadBrand()
+  }, [])
   const { t } = useTranslation()
   const navigate = useNavigate()
   const location = useLocation()

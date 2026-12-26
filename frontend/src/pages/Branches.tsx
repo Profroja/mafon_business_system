@@ -1,3 +1,4 @@
+import { titleCase, useBrand } from '@/lib/brand'
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { useTranslation } from 'react-i18next'
@@ -46,6 +47,7 @@ export function useBranchStats() {
 }
 
 export default function Branches() {
+  const brand = useBrand((s) => s.name)
   const { t } = useTranslation()
   const navigate = useNavigate()
   const user = useCurrentUser()!
@@ -123,7 +125,7 @@ export default function Branches() {
     <div className="space-y-6">
       <PageHeader
         title={t('branches.title')}
-        subtitle={t('branches.subtitle')}
+        subtitle={t('branches.subtitle', { company: titleCase(brand) })}
         actions={
           isAdmin && (
             <Button icon={Plus} onClick={() => setEditing('new')}>

@@ -1,3 +1,4 @@
+import { brandParts, useBrand } from '@/lib/brand'
 import { NavLink } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { X } from 'lucide-react'
@@ -7,17 +8,20 @@ import { useData } from '@/store/data'
 import { cn } from '@/lib/utils'
 
 export function Logo({ light = false, compact = false }: { light?: boolean; compact?: boolean }) {
+  const b = brandParts(useBrand((s) => s.name))
   return (
     <div className="flex items-center gap-3">
       <svg viewBox="0 0 64 64" className="size-9 shrink-0" aria-hidden>
         <rect width="64" height="64" rx="14" fill={light ? '#ffffff' : '#0b1f3a'} fillOpacity={light ? 0.08 : 1} />
-        <path d="M16 46V18h6l10 14 10-14h6v28h-7V30l-9 12-9-12v16z" fill="#fff" />
+        <text x="32" y="44" textAnchor="middle" fontSize="34" fontWeight="800" fill="#fff" fontFamily="inherit">
+          {b.initial}
+        </text>
         <rect x="16" y="50" width="32" height="3" rx="1.5" fill="#f59e0b" />
       </svg>
       {!compact && (
         <div className="leading-tight">
-          <p className={cn('text-[15px] font-bold tracking-wide', light ? 'text-white' : 'text-navy-900')}>MAFON</p>
-          <p className={cn('text-[10.5px] font-medium tracking-[0.18em]', light ? 'text-navy-300' : 'text-slate-500')}>TANZANIA LTD</p>
+          <p className={cn('text-[15px] font-bold tracking-wide', light ? 'text-white' : 'text-navy-900')}>{b.main}</p>
+          <p className={cn('text-[10.5px] font-medium tracking-[0.18em]', light ? 'text-navy-300' : 'text-slate-500')}>{b.rest}</p>
         </div>
       )}
     </div>

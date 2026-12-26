@@ -1,6 +1,6 @@
 from django.db import transaction
 from rest_framework import mixins
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -54,6 +54,16 @@ class UnitViewSet(_Reference):
         if request.method == 'POST' and request.user.is_authenticated and can_manage_products(request.user):
             return
         super().check_permissions(request)
+
+
+class BrandView(APIView):
+    """Company name for the login page and the app title, before anyone logs in."""
+
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def get(self, request):
+        return Response({'name': CompanySettings.get().name})
 
 
 class CompanySettingsView(APIView):

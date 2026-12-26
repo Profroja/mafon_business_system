@@ -1,3 +1,4 @@
+import { brandName } from '@/lib/brand'
 /**
  * Printable / downloadable reports in one house style (dark-blue title band, blue section titles,
  * dark-blue table headers, light-blue striped rows, red cells for problems).
@@ -56,7 +57,6 @@ const TONE: Record<CellTone, string> = {
   green: 'color:#047857;font-weight:bold;',
   muted: `color:${C.muted};`,
 }
-const COMPANY = 'MAFON TANZANIA LIMITED'
 
 const esc = (s: unknown) =>
   String(s ?? '')
@@ -123,7 +123,7 @@ export function reportHtml(doc: ReportDoc, excel = false) {
   let body = ''
   // Title band
   body += `<table style="width:100%;border-collapse:collapse;margin-bottom:10px;"><tr><td colspan="${cols}" style="background:${C.band};padding:16px 18px;text-align:center;">
-    <div style="color:#9dc3e6;font-size:11px;font-weight:bold;letter-spacing:2px;">${COMPANY}</div>
+    <div style="color:#9dc3e6;font-size:11px;font-weight:bold;letter-spacing:2px;">${esc(brandName())}</div>
     <div style="color:#ffffff;font-size:24px;font-weight:bold;margin-top:4px;">${esc(doc.title)}</div>
     ${doc.subtitle ? `<div style="color:#dbe5f1;font-size:12px;margin-top:6px;">${esc(doc.subtitle)}</div>` : ''}
   </td></tr></table>`
@@ -149,8 +149,8 @@ export function reportHtml(doc: ReportDoc, excel = false) {
     body += s.tables.map(table).join('')
   }
   body += excel
-    ? `<br/><table><tr><td colspan="${cols}" style="font-size:9.5px;color:${C.muted};border-top:2px solid ${C.band};">${esc(doc.footer ?? COMPANY)} · ${esc(today)}</td></tr></table>`
-    : `<div style="margin-top:14px;border-top:3px solid ${C.band};padding-top:5px;font-size:9.5px;color:${C.muted};display:flex;justify-content:space-between;"><span>${esc(doc.footer ?? COMPANY)}</span><span>${esc(today)}</span></div>`
+    ? `<br/><table><tr><td colspan="${cols}" style="font-size:9.5px;color:${C.muted};border-top:2px solid ${C.band};">${esc(doc.footer ?? brandName())} · ${esc(today)}</td></tr></table>`
+    : `<div style="margin-top:14px;border-top:3px solid ${C.band};padding-top:5px;font-size:9.5px;color:${C.muted};display:flex;justify-content:space-between;"><span>${esc(doc.footer ?? brandName())}</span><span>${esc(today)}</span></div>`
 
   const landscape = cols > 8
   const css = excel
@@ -211,7 +211,7 @@ export function downloadReportCsv(doc: ReportDoc) {
     const { v } = parts(c)
     return v as string | number
   }
-  const rows: (string | number)[][] = [[COMPANY], [doc.title]]
+  const rows: (string | number)[][] = [[brandName()], [doc.title]]
   if (doc.subtitle) rows.push([doc.subtitle])
   doc.meta?.forEach((m) => rows.push([m.label, m.value]))
   if (doc.summary?.length)
