@@ -39,6 +39,7 @@ const emptySettings: CompanySettings = {
   outOfStockAlerts: true,
   lowStockThresholdPct: 100,
   notifyEmail: false,
+  closingMode: 'manual',
 }
 
 const collections = {

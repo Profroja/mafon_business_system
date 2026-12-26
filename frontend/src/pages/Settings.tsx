@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import { useTranslation } from 'react-i18next'
-import { Bell, Building, ChevronRight, Coins, Languages, Plus, Receipt, Ruler, Save, Store, Tags, Trash2, UserCog } from 'lucide-react'
+import { Bell, Moon, Building, ChevronRight, Coins, Languages, Plus, Receipt, Ruler, Save, Store, Tags, Trash2, UserCog } from 'lucide-react'
 import { toast } from '@/lib/alert'
 import { Button, Card, Field, Input, PageHeader, Textarea, Toggle, CardHeader } from '@/components/ui/primitives'
 import { ConfirmDialog } from '@/components/ui/overlays'
@@ -11,13 +11,14 @@ import { loc } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { toastError } from '@/lib/errors'
 
-type Section = 'company' | 'receipt' | 'currency' | 'units' | 'categories' | 'alerts' | 'language' | 'branches' | 'users'
+type Section = 'company' | 'closingMode' | 'receipt' | 'currency' | 'units' | 'categories' | 'alerts' | 'language' | 'branches' | 'users'
 const SECTIONS: { key: Section; icon: typeof Building }[] = [
   { key: 'company', icon: Building },
   { key: 'receipt', icon: Receipt },
   { key: 'currency', icon: Coins },
   { key: 'units', icon: Ruler },
   { key: 'categories', icon: Tags },
+  { key: 'closingMode', icon: Moon },
   { key: 'alerts', icon: Bell },
   { key: 'language', icon: Languages },
   { key: 'branches', icon: Store },
@@ -230,6 +231,27 @@ export default function Settings() {
                 >
                   {t('common.add')}
                 </Button>
+              </div>
+            </Panel>
+          )}
+
+          {section === 'closingMode' && (
+            <Panel title={t('settings.closingMode')} subtitle={t('settings.closingModeSub')} footer={saveFooter}>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {(['manual', 'auto'] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setDraft({ ...draft, closingMode: m })}
+                    className={cn(
+                      'cursor-pointer rounded-xl border p-4 text-left transition',
+                      draft.closingMode === m ? 'border-navy-700 bg-navy-50/60 ring-1 ring-navy-700' : 'border-line hover:border-slate-300',
+                    )}
+                  >
+                    <p className="text-sm font-semibold text-slate-900">{t(`settings.closing_${m}`)}</p>
+                    <p className="mt-1 text-[12.5px] text-slate-600">{t(`settings.closing_${m}Text`)}</p>
+                  </button>
+                ))}
               </div>
             </Panel>
           )}

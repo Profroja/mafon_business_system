@@ -70,4 +70,9 @@ class UnitSerializer(LocalizedNameMixin, serializers.ModelSerializer):
 class CompanySettingsSerializer(serializers.ModelSerializer):
     class Meta:
         model = CompanySettings
-        exclude = ['id']
+        exclude = ['id', 'last_auto_close']
+
+    def validate_closing_mode(self, v):
+        if v not in ('manual', 'auto'):
+            raise serializers.ValidationError('Choose manual or auto.')
+        return v

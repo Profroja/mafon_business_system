@@ -281,7 +281,9 @@ export interface DailyClosing {
   depositReference: string
   depositSlipUrl: string | null
   keptInSafe: number
-  submittedBy: string
+  /** empty when the system closed the day */
+  submittedBy: string | null
+  autoClosed?: boolean
   submittedAt: string
   verifiedBy: string | null
   verifiedAt: string | null
@@ -325,6 +327,8 @@ export interface CompanySettings {
   outOfStockAlerts: boolean
   lowStockThresholdPct: number
   notifyEmail: boolean
+  /** Funga Hesabu: manual = supervisor closes; auto = days left open close themselves at midnight */
+  closingMode: 'manual' | 'auto'
 }
 
 /** One change to a recorded sale or expense (edit or delete), with the reason given */

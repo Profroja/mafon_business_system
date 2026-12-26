@@ -134,7 +134,7 @@ class DailyClosingSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'branch_id', 'day', 'status', 'remarks', 'total', 'expense_total', 'bank', 'lipa_namba', 'credit', 'debt_cash', 'cash_on_hand',
             'deposited', 'deposit_reference', 'deposit_slip_file', 'deposit_slip_url', 'kept_in_safe',
-            'submitted_by', 'submitted_at', 'verified_by', 'verified_at', 'verify_note',
+            'submitted_by', 'auto_closed', 'submitted_at', 'verified_by', 'verified_at', 'verify_note',
             'reject_reason', 'reject_evidence_url', 'rejected_by', 'rejected_at', 'resolve_note', 'resolved_by', 'resolved_at',
         ]
         read_only_fields = ['id', 'status', 'verify_note', 'reject_reason', 'rejected_at', 'resolve_note', 'resolved_at', 'total', 'expense_total', 'bank', 'lipa_namba', 'credit', 'debt_cash', 'cash_on_hand', 'submitted_at', 'verified_at']
@@ -171,6 +171,40 @@ class DailyClosingSerializer(serializers.ModelSerializer):
                 return DailyClosing.objects.create(submitted_by=user, **validated_data, **totals)
         except IntegrityError:
             raise BusinessError('This day has already been closed.', code='already_closed')
+
+
+AUTO_CLOSE_LOOKBACK = 7  # days
+
+
+def auto_close_days(today=None) -> int:
+    """Auto mode: every branch day before today that had activity and was not closed is closed by the system.
+    The day's cash goes to the safe (no bank deposit). Runs once per day; returns how many days were closed."""
+    from datetime import timedelta
+
+    from apps.org.models import Branch, CompanySettings
+
+    today = today or local_day()
+    cs = CompanySettings.get()
+    if cs.closing_mode != 'auto' or cs.last_auto_close == today:
+        return 0
+    with transaction.atomic():
+        cs = CompanySettings.objects.select_for_update().get(pk=cs.pk)
+        if cs.last_auto_close == today:  # another request got here first
+            return 0
+        made = 0
+        for branch in Branch.objects.filter(status='active'):
+            for back in range(AUTO_CLOSE_LOOKBACK, 0, -1):
+                day = today - timedelta(days=back)
+                if DailyClosing.objects.filter(branch=branch, day=day).exists():
+                    continue
+                totals = day_money(branch, day)
+                if not any(totals.get(k) for k in ('total', 'expense_total', 'bank', 'lipa_namba', 'credit', 'debt_cash')):
+                    continue  # nothing happened that day
+                DailyClosing.objects.create(branch=branch, day=day, submitted_by=None, auto_closed=True, remarks='', **totals)
+                made += 1
+        cs.last_auto_close = today
+        cs.save(update_fields=['last_auto_close'])
+    return made
 
 
 def verify_closing(closing: DailyClosing, user, note: str = '') -> DailyClosing:

@@ -76,7 +76,8 @@ class DailyClosing(BaseModel):
     deposited = models.BigIntegerField(default=0)
     deposit_reference = models.CharField(max_length=60, blank=True)
     deposit_slip = models.FileField(upload_to='deposit-slips/', blank=True, null=True)
-    submitted_by = models.ForeignKey(User, on_delete=models.PROTECT, related_name='+')
+    submitted_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.PROTECT, related_name='+')  # empty when closed by the system
+    auto_closed = models.BooleanField(default=False)  # closed by the system at midnight (auto mode)
     submitted_at = models.DateTimeField(auto_now_add=True)
     verified_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.PROTECT, related_name='+')
     verified_at = models.DateTimeField(null=True, blank=True)

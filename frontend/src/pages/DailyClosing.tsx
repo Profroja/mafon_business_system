@@ -132,7 +132,7 @@ export default function DailyClosing({ embedded = false, range }: { embedded?: b
               align: ['l', ...(showBranch ? ['l' as const] : []), 'r', 'r', 'r', 'r', 'r', 'r', 'r', 'r', 'r', 'r', 'l', 'l'],
               rows: rows.map((r) => {
                 const st: State = r.c?.status ?? (r.quiet ? 'quiet' : 'open')
-                const by = r.c ? [L.user(r.c.submittedBy)?.name, r.c.verifiedBy && L.user(r.c.verifiedBy)?.name].filter(Boolean).join(' / ') : '—'
+                const by = r.c ? [r.c.autoClosed ? t('closing.bySystem') : L.user(r.c.submittedBy ?? '')?.name, r.c.verifiedBy && L.user(r.c.verifiedBy)?.name].filter(Boolean).join(' / ') : '—'
                 return [
                   fmtDate(`${r.day}T12:00:00`, { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' }),
                   ...(showBranch ? [L.branch(r.b)?.name ?? ''] : []),
@@ -248,7 +248,7 @@ export default function DailyClosing({ embedded = false, range }: { embedded?: b
                   r.c &&
                   (r.c.verifiedBy
                     ? t('closing.verifiedBy', { name: L.user(r.c.verifiedBy)?.name, time: fmtDateTime(r.c.verifiedAt!) })
-                    : t('closing.submittedBy', { name: L.user(r.c.submittedBy)?.name, time: fmtDateTime(r.c.submittedAt) }))
+                    : t('closing.submittedBy', { name: r.c.autoClosed ? t('closing.bySystem') : L.user(r.c.submittedBy ?? '')?.name, time: fmtDateTime(r.c.submittedAt) }))
                 return (
                   <tr key={`${r.day}-${r.b}`}>
                     <SnTd n={i + 1} className="py-2.5" />
@@ -699,7 +699,7 @@ function ReviewModal({
       onClose={onClose}
       size="lg"
       title={t('closing.reviewTitle', { branch: L.branch(row.b)?.name, day: fmtDate(`${row.day}T12:00:00`, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) })}
-      subtitle={t('closing.submittedBy', { name: L.user(c.submittedBy)?.name, time: fmtDateTime(c.submittedAt) })}
+      subtitle={t('closing.submittedBy', { name: c.autoClosed ? t('closing.bySystem') : L.user(c.submittedBy ?? '')?.name, time: fmtDateTime(c.submittedAt) })}
       footer={
         mode === 'reject' && (onReject || onResolve) ? (
           <>

@@ -880,6 +880,26 @@ class TesterFeedbackTests(Base):
 
         self.assertEqual(Expense.objects.count(), 2)
 
+    def test_auto_close_at_midnight(self):
+        from datetime import timedelta
+
+        from apps.common.time import local_day
+        from apps.finance.models import DailyClosing
+        from apps.finance.serializers import auto_close_days
+        from apps.org.models import CompanySettings
+
+        r = self.client_for(self.sales1).post('/api/sales', {'items': [{'productId': str(self.prod.pk), 'qty': 1, 'price': 28000}], 'paymentMethod': 'cash', 'status': 'completed'}, format='json')
+        self.assertEqual(r.status_code, 201, r.content)
+        tomorrow = local_day() + timedelta(days=1)
+        self.assertEqual(auto_close_days(tomorrow), 0)  # manual mode: nothing happens
+        self.assertEqual(self.client_for(self.admin).patch('/api/settings', {'closingMode': 'auto'}, format='json').status_code, 200)
+        self.assertEqual(auto_close_days(tomorrow), 1)  # only the branch that sold something
+        cl = DailyClosing.objects.get(branch=self.b1, day=local_day())
+        self.assertTrue(cl.auto_closed)
+        self.assertEqual((cl.total, cl.cash_on_hand), (28000, 28000))
+        self.assertEqual(auto_close_days(tomorrow), 0)  # once per day
+        self.assertEqual(CompanySettings.get().last_auto_close, tomorrow)
+
     def test_split_payment(self):
         c = self.client_for(self.sales1)
         item = [{'productId': str(self.prod.pk), 'qty': 2, 'price': 28000}]
