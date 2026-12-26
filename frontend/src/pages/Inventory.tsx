@@ -440,12 +440,11 @@ function ProductDrawer({
   const branches = useData((s) => s.branches)
   if (!product) return null
   const levels = branches.map((b) => {
-    const qty = stock.find((s) => s.productId === product.id && s.branchId === b.id)?.qty ?? 0
+    const f = stockFigures(stock.find((s) => s.productId === product.id && s.branchId === b.id))
     const min = branchMin(product, b.id)
-    return { b, qty, min, state: stockState(qty, min) }
+    return { b, ...f, min, state: stockState(f.remaining, min) }
   })
-  const total = levels.reduce((a, l) => a + l.qty, 0)
-  const margin = product.sellPrice - product.buyPrice
+  const sum = (k: 'initial' | 'transferred' | 'sold' | 'remaining') => levels.reduce((a, l) => a + l[k], 0)
   return (
     <Drawer
       open
@@ -480,51 +479,60 @@ function ProductDrawer({
             <Badge tone="neutral" dot={false}>
               {loc(L.unit(product.unitId)?.name)}
             </Badge>
+            {showCost && (
+              <Badge tone="neutral" dot={false}>
+                {t('inventory.buyPrice')}: {tzs(product.buyPrice)}
+              </Badge>
+            )}
           </div>
         </div>
       </div>
 
-      <dl className="mt-5 grid grid-cols-2 gap-3">
-        {showCost && <Stat label={t('inventory.buyPrice')} value={tzs(product.buyPrice)} />}
-        {showSell && <Stat label={t('prices.default')} value={tzs(product.sellPrice)} />}
-        {showCost && product.sellPrice > 0 && <Stat label={t('inventory.margin')} value={`${tzs(margin)} · ${((margin / product.sellPrice) * 100).toFixed(1)}%`} />}
-        <Stat label={t('inventory.minStock')} value={num(product.minStock)} />
-      </dl>
-
-      <h4 className="mt-7 mb-3 flex items-center justify-between text-sm font-semibold text-slate-900">
-        {t('inventory.stockByBranch')}
-        <span className="font-normal text-slate-500">
-          {t('common.total')}: <b className="text-slate-900">{num(total)}</b>
-        </span>
-      </h4>
-      <ul className="divide-y divide-slate-100 rounded-xl border border-line">
-        {levels.map((l) => (
-          <li key={l.b.id} className="flex items-center gap-3 px-4 py-3">
-            <div className="min-w-0 flex-1">
-              <p className="text-[13px] font-medium text-slate-800">{l.b.name}</p>
-              <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-100">
-                <div
-                  className={cn('h-full rounded-full', l.state === 'out' ? 'bg-red-500' : l.state === 'low' ? 'bg-amber-500' : 'bg-emerald-500')}
-                  style={{ width: `${Math.min(100, (l.qty / (l.min * 4)) * 100)}%` }}
-                />
-              </div>
-            </div>
-            {showSell && <span className="tabular w-24 text-right text-[12.5px] text-slate-600">{tzs(priceAt(product, l.b.id))}</span>}
-            <span className="tabular w-14 text-right text-sm font-semibold text-slate-900">{num(l.qty)}</span>
-            <StockBadge state={l.state} />
-          </li>
-        ))}
-      </ul>
+      <div className="mt-5 overflow-x-auto rounded-xl border border-line">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="bg-slate-50 text-left text-[12px] text-slate-700">
+              <th className="px-3 py-2.5 font-semibold">#</th>
+              <th className="px-3 py-2.5 font-semibold">{t('common.branch')}</th>
+              <th className="px-3 py-2.5 font-semibold text-right">{t('stock.initial')}</th>
+              <th className="px-3 py-2.5 font-semibold text-right">{t('stock.transferred')}</th>
+              <th className="px-3 py-2.5 font-semibold text-right">{t('stock.sold')}</th>
+              <th className="px-3 py-2.5 font-semibold text-right">{t('stock.remaining')}</th>
+              {showSell && <th className="px-3 py-2.5 font-semibold text-right">{t('inventory.sellPrice')}</th>}
+              <th className="px-3 py-2.5 font-semibold">{t('common.status')}</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {levels.map((l, i) => (
+              <tr key={l.b.id}>
+                <td className="px-3 py-2.5 text-slate-500">{i + 1}</td>
+                <td className="px-3 py-2.5 font-medium text-slate-800">{l.b.name}</td>
+                <td className="tabular px-3 py-2.5 text-right">{num(l.initial)}</td>
+                <td className="tabular px-3 py-2.5 text-right">{num(l.transferred)}</td>
+                <td className="tabular px-3 py-2.5 text-right">{num(l.sold)}</td>
+                <td className="tabular px-3 py-2.5 text-right font-semibold text-slate-900">{num(l.remaining)}</td>
+                {showSell && <td className="tabular px-3 py-2.5 text-right">{tzs(priceAt(product, l.b.id))}</td>}
+                <td className="px-3 py-2.5">
+                  <StockBadge state={l.state} />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot>
+            <tr className="border-t border-line bg-slate-50 font-semibold text-slate-900">
+              <td />
+              <td className="px-3 py-2.5">{t('common.total')}</td>
+              <td className="tabular px-3 py-2.5 text-right">{num(sum('initial'))}</td>
+              <td className="tabular px-3 py-2.5 text-right">{num(sum('transferred'))}</td>
+              <td className="tabular px-3 py-2.5 text-right">{num(sum('sold'))}</td>
+              <td className="tabular px-3 py-2.5 text-right">{num(sum('remaining'))}</td>
+              {showSell && <td />}
+              <td />
+            </tr>
+          </tfoot>
+        </table>
+      </div>
     </Drawer>
-  )
-}
-
-function Stat({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="rounded-xl bg-slate-50 px-4 py-3">
-      <dt className="text-xs text-slate-500">{label}</dt>
-      <dd className="mt-0.5 text-sm font-semibold text-slate-900">{value}</dd>
-    </div>
   )
 }
 
