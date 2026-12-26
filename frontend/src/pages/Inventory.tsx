@@ -118,7 +118,7 @@ export default function Inventory() {
                 ) : canPrice ? (
                   <Button
                     size="sm"
-                    variant="outline"
+                    variant="danger"
                     icon={Tag}
                     onClick={(e) => {
                       e.stopPropagation()
