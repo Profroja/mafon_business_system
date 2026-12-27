@@ -10,7 +10,7 @@ import { byPurpose, useLookups } from '@/components/domain'
 import { ExportMenu } from '@/components/ExportMenu'
 import type { Cell, ReportDoc } from '@/lib/report'
 import { useData } from '@/store/data'
-import { useScopeBranch } from '@/store/session'
+import { abilities, useCurrentUser, useScopeBranch } from '@/store/session'
 import { completed, inRange, monthlySeries, sumExpenses, sumSales } from '@/lib/analytics'
 import type { Sale } from '@/data/types'
 import { loc } from '@/i18n'
@@ -41,6 +41,8 @@ const sum = <T,>(xs: T[], f: (x: T) => number) => xs.reduce((a, x) => a + f(x), 
 export default function Reports() {
   const { t } = useTranslation()
   const scope = useScopeBranch()
+  const seeCosts = abilities.seeCosts(useCurrentUser()!.role) // profit needs buying prices: GM, Accountant, Auditor only
+  const tabs = seeCosts ? TABS : TABS.filter((x) => x.key !== 'profit')
   const L = useLookups()
   const allSales = useData((s) => s.sales)
   const allExpenses = useData((s) => s.expenses)
@@ -239,7 +241,7 @@ export default function Reports() {
   const costs = allMoney.filter((m) => m.status === 'approved' && m.kind === 'payment' && COSTS.includes(m.category) && (!branchId || m.branchId === branchId) && (!bounds || inRange(m.date, bounds)))
   const otherTot = sum(costs, (m) => m.amount)
 
-  if (tab === 'profit') {
+  if (tab === 'profit' && seeCosts) {
     const perBranch = branches
       .filter((b) => !branchId || b.id === branchId)
       .map((b) => {
@@ -511,7 +513,7 @@ export default function Reports() {
     const sold = new Set(byProduct.map((r) => r.productId))
     const slow = products.filter((p) => !sold.has(p.id)).sort((a, b) => a.name.localeCompare(b.name))
     blocks = [
-      productBlock(t('dashboard.topProducts'), true),
+      productBlock(t('dashboard.topProducts'), seeCosts),
       {
         title: `${t('reports.slowMovers')} · ${t('reports.noSales')}`,
         headers: [t('inventory.name'), t('inventory.category'), t('stock.remaining')],
@@ -530,7 +532,7 @@ export default function Reports() {
       { label: t('reports.productsSold'), value: sold.size },
       { label: t('reports.unitsSold'), value: sum(byProduct, (r) => r.qty) },
       { label: t('reports.revenue'), value: tzs(revenue) },
-      { label: t('reports.profitCol'), value: tzs(sum(byProduct, (r) => r.profit)) },
+      ...(seeCosts ? [{ label: t('reports.profitCol'), value: tzs(sum(byProduct, (r) => r.profit)) }] : []),
     ]
   }
 
@@ -554,7 +556,7 @@ export default function Reports() {
       <PageHeader title={t('reports.title')} subtitle={t('reports.subtitle')} actions={<ExportMenu build={buildDoc} />} />
 
       <div className="flex gap-1 overflow-x-auto border-b border-line print:hidden">
-        {TABS.map((x) => (
+        {tabs.map((x) => (
           <button
             key={x.key}
             onClick={() => setTab(x.key)}
