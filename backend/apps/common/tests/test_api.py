@@ -899,6 +899,13 @@ class TesterFeedbackTests(Base):
         self.assertEqual((cl.total, cl.cash_on_hand), (28000, 28000))
         # a system-closed day skips the accountant: only the General Manager confirms it
         self.assertEqual(self.client_for(self.acc).post(f'/api/closings/{cl.id}/verify', {}, format='json').status_code, 403)
+        self.assertEqual(self.client_for(self.acc).post(f'/api/closings/{cl.id}/reject', {'reason': 'Pesa pungufu'}, format='json').status_code, 403)
+        r = self.client_for(self.admin).post(f'/api/closings/{cl.id}/reject', {'reason': 'Pesa pungufu'}, format='json')
+        self.assertEqual(r.status_code, 200, r.content)
+        cl.refresh_from_db()
+        self.assertEqual(cl.status, 'rejected')
+        cl.status = 'submitted'
+        cl.save()
         self.assertEqual(self.client_for(self.admin).post(f'/api/closings/{cl.id}/verify', {}, format='json').status_code, 200)
         self.assertEqual(auto_close_days(tomorrow), 0)  # once per day
         self.assertEqual(CompanySettings.get().last_auto_close, tomorrow)
