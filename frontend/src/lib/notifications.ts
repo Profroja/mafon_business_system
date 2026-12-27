@@ -153,9 +153,11 @@ export function useNotifications(): AppNotification[] {
           params: { receipt: s2.receiptNo, amount: owed.toLocaleString('en-US'), day: s2.dueDate },
         })
     }
-    if (abilities.verifyClosing(user.role) || user.role === 'auditor') {
+    if (abilities.verifyClosing(user.role) || user.role === 'auditor' || user.role === 'admin') {
       for (const c of closings) {
         if (c.status !== 'submitted' || (scope && c.branchId !== scope)) continue
+        if (user.role === 'admin' && !c.autoClosed) continue // the manager only confirms days the system closed
+        if (abilities.verifyClosing(user.role) && c.autoClosed) continue // those skip the accountant
         list.push({ id: `cl-${c.id}`, kind: 'closing', branchId: c.branchId, refId: c.id, at: c.submittedAt, link: '/daily-closing', params: { branch: bname(c.branchId), day: c.day } })
       }
     }

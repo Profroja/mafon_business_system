@@ -65,8 +65,11 @@ def can_approve(user) -> bool:
     return user.role in ('admin', 'branch_manager', 'accountant')
 
 
-def can_verify_closing(user) -> bool:
-    """Only the accountant reviews and confirms a branch's daily closing."""
+def can_verify_closing(user, closing=None) -> bool:
+    """The accountant reviews and confirms a branch's daily closing.
+    A day the system closed at midnight goes straight to the General Manager instead."""
+    if closing is not None and closing.auto_closed:
+        return user.role == 'admin'
     return user.role == 'accountant'
 
 

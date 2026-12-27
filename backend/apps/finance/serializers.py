@@ -208,7 +208,7 @@ def auto_close_days(today=None) -> int:
 
 
 def verify_closing(closing: DailyClosing, user, note: str = '') -> DailyClosing:
-    if not can_verify_closing(user):
+    if not can_verify_closing(user, closing):
         raise BusinessError('You cannot confirm closings.', code='forbidden', status_code=403)
     if closing.status != DailyClosing.Status.SUBMITTED:
         raise BusinessError('This closing has already been confirmed.', code='stale')
@@ -222,7 +222,7 @@ def verify_closing(closing: DailyClosing, user, note: str = '') -> DailyClosing:
 
 def reject_closing(closing: DailyClosing, user, reason: str, evidence=None) -> DailyClosing:
     """The accountant rejects a closed day, giving the reason and evidence; it goes to the General Manager."""
-    if not can_verify_closing(user):
+    if not can_verify_closing(user, closing):
         raise BusinessError('You cannot review closings.', code='forbidden', status_code=403)
     if closing.status != DailyClosing.Status.SUBMITTED:
         raise BusinessError('This closing has already been reviewed.', code='stale')

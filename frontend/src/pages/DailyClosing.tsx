@@ -81,7 +81,7 @@ export default function DailyClosing({ embedded = false, range }: { embedded?: b
   const showBranch = !scope
   // managers, supervisors, the accountant and the auditor open a closed day to see its sales, expenses and receipts
   const canView = user.role !== 'sales' && user.role !== 'storekeeper'
-  const showActions = canSubmit || canVerify || canView
+  const showActions = canSubmit || canVerify || canView || user.role === 'admin'
 
   const startClose = (row: Row) => {
     // Expenses waiting for approval are not counted, so the day cannot close until they are decided
@@ -303,7 +303,7 @@ export default function DailyClosing({ embedded = false, range }: { embedded?: b
                           <Button size="sm" variant="danger" icon={Gavel} onClick={() => setPending({ row: r, action: 'resolve' })}>
                             {t('closing.settle')}
                           </Button>
-                        ) : canVerify && st === 'submitted' ? (
+                        ) : (r.c?.autoClosed ? user.role === 'admin' : canVerify) && st === 'submitted' ? (
                           <Button size="sm" variant="success" icon={BadgeCheck} title={t('closing.verify')} aria-label={t('closing.verify')} onClick={() => setPending({ row: r, action: 'verify' })}>
                             <span className="hidden 2xl:inline">{t('closing.verifyShort')}</span>
                           </Button>
