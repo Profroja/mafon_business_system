@@ -7,7 +7,7 @@ from apps.common.models import BaseModel
 
 class Branch(BaseModel):
     class Type(models.TextChoices):
-        MAIN = 'main', 'Stoo Kuu'  # receives from suppliers, supplies branches, also sells
+        MAIN = 'main', 'Stoo Kuu'  # receives from suppliers, supplies branches; sells only if CompanySettings.main_store_sells
         BRANCH = 'branch', 'Tawi'
 
     class Status(models.TextChoices):
@@ -74,6 +74,8 @@ class CompanySettings(models.Model):
     # Funga Hesabu: 'manual' = the supervisor closes each day; 'auto' = days left open close themselves at midnight
     icon = models.CharField(max_length=20, default='hardware')  # brand icon on the login page and sidebar
     closing_mode = models.CharField(max_length=6, default='manual')
+    # False: the main store only receives and supplies; its goods are sold only after a transfer to a branch
+    main_store_sells = models.BooleanField(default=True)
     last_auto_close = models.DateField(null=True, blank=True)  # internal: the last day the auto-close ran
 
     class Meta:

@@ -40,6 +40,7 @@ const emptySettings: CompanySettings = {
   lowStockThresholdPct: 100,
   notifyEmail: false,
   closingMode: 'manual',
+  mainStoreSells: true,
   icon: 'hardware',
 }
 

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { useTranslation } from 'react-i18next'
-import { CheckCircle2, FileText, Minus, Plus, Search, ShoppingCart, Trash2, UserPlus, X } from 'lucide-react'
+import { CheckCircle2, FileText, Minus, Plus, Search, ShoppingCart, Trash2, UserPlus, Warehouse, X } from 'lucide-react'
 import { toast } from '@/lib/alert'
 import { groupDigits, Button, Field, Input, Select } from '@/components/ui/primitives'
 import { ConfirmDialog, Modal } from '@/components/ui/overlays'
@@ -26,12 +26,16 @@ export default function Pos() {
   const products = useData((s) => s.products)
   const stock = useData((s) => s.stock)
   const categories = useData((s) => s.categories)
-  const branches = useData((s) => s.branches)
+  const allBranches = useData((s) => s.branches)
+  const mainSells = useData((s) => s.settings.mainStoreSells)
+  // when the main store does not sell, its goods must first be transferred to a branch
+  const branches = mainSells ? allBranches : allBranches.filter((b) => b.type !== 'main')
   const customers = useData((s) => s.customers)
   const addSale = useData((s) => s.addSale)
   const addCustomer = useData((s) => s.addCustomer)
 
   const [branchId, setBranchId] = useState(scope ?? user.branchId ?? branches[0]?.id ?? '')
+  const blocked = !mainSells && allBranches.find((b) => b.id === branchId)?.type === 'main'
   const [q, setQ] = useState('')
   const [cat, setCat] = useState('all')
   const [cart, setCart] = useState<{ productId: string; qty: number; price: number }[]>([])
@@ -145,6 +149,15 @@ export default function Pos() {
   }
 
   if (!branches.length) return <NoBranchesYet />
+
+  if (blocked && (scope || !companyWide(user.role)))
+    return (
+      <div className="mx-auto mt-10 max-w-lg rounded-2xl border border-amber-200 bg-amber-50 p-6 text-center">
+        <Warehouse className="mx-auto size-10 text-amber-600" />
+        <h1 className="mt-3 text-lg font-semibold text-slate-900">{t('sales.mainNoSellTitle')}</h1>
+        <p className="mt-1 text-sm text-slate-600">{t('sales.mainNoSellText')}</p>
+      </div>
+    )
 
   return (
     <div>

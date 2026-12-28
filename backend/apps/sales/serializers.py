@@ -1,3 +1,4 @@
+from apps.org.models import CompanySettings
 from decimal import Decimal
 
 from django.db import transaction
@@ -102,6 +103,8 @@ class SaleSerializer(serializers.ModelSerializer):
         if branch is None:
             raise serializers.ValidationError({'branch_id': 'Choose the branch making the sale.'})
         check_branch(user, branch)
+        if branch.type == 'main' and not CompanySettings.get().main_store_sells:
+            raise BusinessError('The main store does not sell. Transfer the goods to a branch first.', code='main_store_no_sales')
         attrs['branch'] = branch
         subtotal = sum(round(it['qty'] * it['price']) for it in attrs['items'])
         if attrs.get('discount', 0) > subtotal:

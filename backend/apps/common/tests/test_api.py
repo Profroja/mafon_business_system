@@ -131,6 +131,20 @@ class PermissionTests(Base):
         self.assertEqual((r.json()['status'], r.json()['resolveNote']), ('resolved', 'Tawi limeleta slip sahihi'))
         self.assertEqual(gm.post(f'/api/closings/{cid}/resolve', {'note': 'tena tena'}, format='json').status_code, 400)
 
+    def test_main_store_does_not_sell_when_turned_off(self):
+        from apps.org.models import CompanySettings
+        gm = self.client_for(self.admin)
+        seller = self.client_for(User.objects.create_user('salesm', 'salesm@x.tz', PW, name='Salesm', role='sales', branch=self.main))
+        line = [{'productId': str(self.prod.pk), 'qty': 1, 'price': 28000}]
+        body = {'items': line, 'paymentMethod': 'cash', 'status': 'completed'}
+        self.assertEqual(gm.patch('/api/settings', {'mainStoreSells': False}, format='json').status_code, 200)
+        self.assertFalse(CompanySettings.get().main_store_sells)
+        r = seller.post('/api/sales', body, format='json')
+        self.assertEqual((r.status_code, r.json()['code']), (400, 'main_store_no_sales'))
+        self.assertEqual(gm.patch('/api/settings', {'mainStoreSells': True}, format='json').status_code, 200)
+        r = seller.post('/api/sales', body, format='json')
+        self.assertEqual(r.status_code, 201, r.content)
+
     def test_credit_sale_approval_payments_and_money(self):
         from apps.sales.models import Customer
         cust = Customer.objects.create(name='Kampuni ya Tenda', phone='0700', branch=self.b1)

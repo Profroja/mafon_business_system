@@ -275,6 +275,10 @@ export default function Settings() {
                   </button>
                 ))}
               </div>
+              <div className="mt-6 border-t border-line pt-5">
+                <Toggle checked={draft.mainStoreSells} onChange={(v) => setDraft({ ...draft, mainStoreSells: v })} label={t('settings.mainStoreSells')} />
+                <p className="mt-1 text-[12.5px] text-slate-500">{t('settings.mainStoreSellsHint')}</p>
+              </div>
             </Panel>
           )}
 

@@ -4,6 +4,7 @@ from django.db import models, transaction
 from django.utils import timezone
 from rest_framework import serializers
 
+from apps.org.models import CompanySettings
 from apps.common.access import sees_costs, sees_sell_prices, sets_prices
 from apps.common.errors import BusinessError
 from apps.common.fields import Base64FileField
@@ -298,7 +299,10 @@ def is_priced(product) -> bool:
     if product.sell_price and product.sell_price > 0:
         return True  # the default price covers every branch
     priced = {bp.branch_id for bp in product.branch_prices.all() if bp.price > 0}
-    return all(b in priced for b in Branch.objects.filter(status='active').values_list('pk', flat=True))
+    selling = Branch.objects.filter(status='active')
+    if not CompanySettings.get().main_store_sells:
+        selling = selling.exclude(type='main')  # the main store never sells, so it needs no price
+    return all(b in priced for b in selling.values_list('pk', flat=True))
 
 
 def can_delete_transfer(tr: Transfer, user) -> bool:
