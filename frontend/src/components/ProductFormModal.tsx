@@ -35,9 +35,10 @@ export function ProductFormModal({ product, onClose }: { product?: Product; onCl
   const categories = useData((s) => s.categories)
   const units = useData((s) => s.units)
   const branches = useData((s) => s.branches)
-  // opening stock always goes into the main store, where products are registered
+  // opening stock goes into the main store for the General Manager and main-store staff, otherwise into the user's own branch
   const mainStore = branches.find((b) => b.type === 'main')
-  const canStockMain = !!mainStore && (user.role === 'admin' || user.branchId === mainStore.id)
+  const stockBranch = user.role === 'admin' ? mainStore : (branches.find((b) => b.id === user.branchId) ?? undefined)
+  const canStockMain = !!stockBranch
   const addProduct = useData((s) => s.addProduct)
   const addUnit = useData((s) => s.addUnit)
   const [newUnit, setNewUnit] = useState<string | null>(null) // the name being typed for a missing unit
@@ -53,7 +54,7 @@ export function ProductFormModal({ product, onClose }: { product?: Product; onCl
     sellPrice: product ? String(product.sellPrice) : '',
     minStock: product ? String(product.minStock) : String(DEFAULT_MIN_STOCK),
     image: product?.image ?? null,
-    initialBranch: mainStore?.id ?? '',
+    initialBranch: stockBranch?.id ?? '',
     initialQty: '',
   }))
   const [errors, setErrors] = useState<Partial<Record<keyof FormState, string>>>({})
@@ -244,8 +245,11 @@ export function ProductFormModal({ product, onClose }: { product?: Product; onCl
             <Field label={t('product.initialBranch')}>
               <div className="flex h-10 items-center gap-2 rounded-lg border border-line bg-slate-50 px-3 text-sm">
                 <Warehouse className="size-4 shrink-0 text-navy-700" />
-                <span className="font-semibold text-navy-900">{t('branches.mainStore')}</span>
-                <span className="truncate text-slate-600">– {mainStore!.name}</span>
+                {stockBranch!.type === 'main' && <span className="font-semibold text-navy-900">{t('branches.mainStore')}</span>}
+                <span className={stockBranch!.type === 'main' ? 'truncate text-slate-600' : 'truncate font-semibold text-navy-900'}>
+                  {stockBranch!.type === 'main' ? '– ' : ''}
+                  {stockBranch!.name}
+                </span>
               </div>
             </Field>
             <Field label={t('product.initialStock')} hint={t('common.optional')}>
