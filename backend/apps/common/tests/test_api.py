@@ -110,6 +110,21 @@ class PermissionTests(Base):
         r = self.client_for(self.sales1).post('/api/expenses', {'paidFrom': 'takings', 'date': now, 'purpose': 'Fuel', 'amount': 5000, 'branchId': str(self.b1.pk)}, format='json')
         self.assertEqual(r.json()['status'], 'pending')
 
+    def test_custom_permissions_give_the_work_whatever_the_role(self):
+        add = {'productId': str(self.prod.pk), 'branchId': str(self.b1.pk), 'qty': 5}
+        day = {'branchId': str(self.b1.pk), 'day': timezone.localdate().isoformat()}
+        seller, keeper = User.objects.create_user('s9', 's9@x.tz', PW, name='S9', role='sales', branch=self.b1), User.objects.create_user('k9', 'k9@x.tz', PW, name='K9', role='storekeeper', branch=self.b1)
+        self.assertEqual(self.client_for(seller).post('/api/stock/add', add, format='json').status_code, 403)  # role default: no stock work
+        self.assertEqual(self.client_for(keeper).post('/api/closings', day, format='json').status_code, 403)
+        seller.permissions = ['dashboard', 'pos', 'inventory', 'transfers']
+        seller.save()
+        keeper.permissions = ['dashboard', 'inventory', 'closing']
+        keeper.save()
+        r = self.client_for(seller).post('/api/stock/add', add, format='json')
+        self.assertIn(r.status_code, (200, 201), r.content)
+        r = self.client_for(keeper).post('/api/closings', day, format='json')
+        self.assertEqual(r.status_code, 201, r.content)
+
     def test_accountant_rejects_closing_and_gm_settles_it(self):
         day = timezone.localdate().isoformat()
         cid = self.client_for(self.mgr1).post('/api/closings', {'branchId': str(self.b1.pk), 'day': day}, format='json').json()['id']

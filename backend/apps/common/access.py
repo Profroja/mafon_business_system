@@ -61,6 +61,12 @@ def can_write(user, page: str) -> bool:
     return True
 
 
+def granted(user, page: str) -> bool:
+    """The General Manager gave this user the page in their own permission list: then they may do that
+    page's work (stock, transfers, closing the day...) whatever their role."""
+    return getattr(user, 'permissions', None) is not None and page in user.permissions and can_write(user, page)
+
+
 def can_approve(user) -> bool:
     return user.role in ('admin', 'branch_manager', 'accountant')
 
@@ -74,11 +80,11 @@ def can_verify_closing(user, closing=None) -> bool:
 
 
 def can_submit_closing(user) -> bool:
-    return user.role in ('branch_manager', 'sales') and can_view(user, 'closing')
+    return (user.role in ('branch_manager', 'sales') and can_view(user, 'closing')) or granted(user, 'closing')
 
 
 def can_manage_products(user) -> bool:
-    return user.role in ('admin', 'storekeeper', 'branch_manager') and can_write(user, 'inventory')
+    return (user.role in ('admin', 'storekeeper', 'branch_manager') and can_write(user, 'inventory')) or granted(user, 'inventory')
 
 
 def sees_costs(user) -> bool:

@@ -5,7 +5,7 @@ from django.db import transaction
 from django.utils import timezone
 from rest_framework import serializers
 
-from apps.common.access import can_approve, can_edit_records, company_wide
+from apps.common.access import can_approve, can_edit_records, company_wide, granted
 from apps.common.editlog import clean_reason, write_log
 from apps.common.errors import BusinessError
 from apps.common.fields import Base64FileField
@@ -262,7 +262,7 @@ class DebtPaymentSerializer(serializers.ModelSerializer):
         user = self.context['request'].user
         sale = validated_data['sale']
         check_branch(user, sale.branch)
-        if user.role in ('auditor', 'storekeeper'):
+        if user.role == 'auditor' or (user.role == 'storekeeper' and not granted(user, 'debts')):
             raise BusinessError('You cannot record debt payments.', code='forbidden', status_code=403)
         if user.role == 'admin':
             raise BusinessError('The branch or the accountant records debt payments.', code='forbidden', status_code=403)

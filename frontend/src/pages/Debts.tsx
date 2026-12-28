@@ -14,7 +14,7 @@ import { AttachmentPicker, type Attachment } from '@/components/AttachmentPicker
 import { ExportMenu } from '@/components/ExportMenu'
 import { NewDebtWizard } from '@/components/NewDebtWizard'
 import { useData } from '@/store/data'
-import { companyWide, useCurrentUser, useScopeBranch } from '@/store/session'
+import { companyWide, useCurrentUser, useScopeBranch, granted } from '@/store/session'
 import { confirmAlert, toast } from '@/lib/alert'
 import { errorMessage, toastError } from '@/lib/errors'
 import { inRange } from '@/lib/analytics'
@@ -64,9 +64,9 @@ export default function Debts() {
   const today = isoDay(new Date())
   const wide = companyWide(user.role)
   const branchId = scope ?? (wide && branch !== 'all' ? branch : null)
-  const canPay = user.role === 'accountant' || user.role === 'branch_manager' || user.role === 'sales'
+  const canPay = user.role === 'accountant' || user.role === 'branch_manager' || user.role === 'sales' || granted(user, 'debts')
   // the branch records a new debt (goods leave its store after approval)
-  const canCreate = (user.role === 'branch_manager' || user.role === 'sales') && !!user.branchId
+  const canCreate = (user.role === 'branch_manager' || user.role === 'sales' || granted(user, 'debts')) && !!user.branchId
 
   const all = useMemo<Row[]>(() => {
     return sales

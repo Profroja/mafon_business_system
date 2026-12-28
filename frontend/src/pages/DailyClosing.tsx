@@ -10,7 +10,7 @@ import { AttachmentLink, AttachmentPicker, type Attachment } from '@/components/
 import { NoBranchesYet, PaymentLabel, expensePurpose, useLookups, PaidFromPill } from '@/components/domain'
 import { toastError } from '@/lib/errors'
 import { useData } from '@/store/data'
-import { abilities, useCurrentUser, useScopeBranch } from '@/store/session'
+import { abilities, useCurrentUser, useScopeBranch, granted } from '@/store/session'
 import { dayMoney, weekDays, type DayMoney } from '@/lib/money'
 import type { DailyClosing as Closing } from '@/data/types'
 import { ExportMenu } from '@/components/ExportMenu'
@@ -50,7 +50,7 @@ export default function DailyClosing({ embedded = false, range }: { embedded?: b
 
   const [pending, setPending] = useState<{ row: Row; action: 'submit' | 'verify' | 'view' | 'resolve' } | null>(null)
   const [slipBtn, slipViewer] = useReceiptViewer()
-  const canSubmit = abilities.submitClosing(user.role)
+  const canSubmit = abilities.submitClosing(user.role) || granted(user, 'closing')
   const canVerify = abilities.verifyClosing(user.role)
   const today = isoDay(new Date())
   // This week (Monday to today) unless the user picks other dates

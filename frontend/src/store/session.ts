@@ -135,6 +135,11 @@ export function canWrite(user: Pick<User, 'role' | 'permissions'> | null | undef
   return user.role !== 'accountant' || FINANCE_PAGES.includes(key)
 }
 
+/** The General Manager gave this user the page in their own permission list: they may do that page's work, whatever their role */
+export function granted(user: Pick<User, 'role' | 'permissions'> | null | undefined, key: NavKey) {
+  return !!user?.permissions && user.permissions.includes(key) && canWrite(user, key)
+}
+
 /** Fine-grained actions beyond page access */
 export const abilities = {
   /** Auditor sees everything but changes nothing */

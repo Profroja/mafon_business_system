@@ -7,7 +7,7 @@ import { Panel, Pill, StatTile, pt } from '@/components/ui/Panel'
 import { DataTable, SnTd, SnTh, type Column } from '@/components/ui/DataTable'
 import { StockBadge, StoreTypeTag, TransferBadge, stockState, useLookups, NoBranchesYet, type StockState } from '@/components/domain'
 import { useData, branchMin } from '@/store/data'
-import { abilities, canWrite, useCurrentUser, useScopeBranch } from '@/store/session'
+import { abilities, canWrite, useCurrentUser, useScopeBranch, granted } from '@/store/session'
 import { loc } from '@/i18n'
 import { cn, fmtDate, num } from '@/lib/utils'
 import { stockFigures, type Product } from '@/data/types'
@@ -29,7 +29,7 @@ export default function StoreDashboard() {
   const [q, setQ] = useState('')
   const [status, setStatus] = useState<'all' | StockState>('all')
   const [adding, setAdding] = useState<Product | null>(null)
-  const canAdd = abilities.manageProducts(user.role) && canWrite(user, 'inventory')
+  const canAdd = (abilities.manageProducts(user.role) && canWrite(user, 'inventory')) || granted(user, 'inventory')
 
   const rows: Row[] = useMemo(() => {
     const here = new Map(stock.filter((s) => s.branchId === scope).map((s) => [s.productId, s]))

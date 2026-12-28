@@ -11,7 +11,7 @@ import { ConfirmDialog, Drawer, Modal } from '@/components/ui/overlays'
 import { SearchSelect } from '@/components/ui/SearchSelect'
 import { NoBranchesYet, TransferBadge, useLookups } from '@/components/domain'
 import { useData } from '@/store/data'
-import { abilities, canWrite, useCurrentUser, useScopeBranch } from '@/store/session'
+import { abilities, canWrite, useCurrentUser, useScopeBranch, granted } from '@/store/session'
 import { loc } from '@/i18n'
 import type { Transfer, User } from '@/data/types'
 import { cn, fmtDate, fmtDateTime, num, priceAt } from '@/lib/utils'
@@ -26,12 +26,12 @@ type Action = 'shipped' | 'received' | 'rejected'
 function canDelete(t: Transfer, u: User) {
   if (t.status !== 'pending') return false
   if (u.role === 'admin' || t.requestedBy === u.id) return true
-  return (u.role === 'storekeeper' || u.role === 'branch_manager') && u.branchId === t.fromBranchId
+  return (u.role === 'storekeeper' || u.role === 'branch_manager' || granted(u, 'transfers')) && u.branchId === t.fromBranchId
 }
 
 function nextAction(t: Transfer, u: User): Action | null {
   if ((t.status === 'pending' || t.status === 'approved') && u.role === 'admin') return 'shipped'
-  if (t.status === 'shipped' && (u.role === 'admin' || (u.branchId === t.toBranchId && (u.role === 'branch_manager' || u.role === 'storekeeper')))) return 'received'
+  if (t.status === 'shipped' && (u.role === 'admin' || (u.branchId === t.toBranchId && (u.role === 'branch_manager' || u.role === 'storekeeper' || granted(u, 'transfers'))))) return 'received'
   return null
 }
 

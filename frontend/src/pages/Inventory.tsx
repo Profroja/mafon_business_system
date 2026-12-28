@@ -12,7 +12,7 @@ import { FilterSelect, SearchBox, Toolbar } from '@/components/ui/Toolbar'
 import { ConfirmDialog, Drawer, Modal } from '@/components/ui/overlays'
 import { ProductThumb, StockBadge, stockState, useLookups, type StockState } from '@/components/domain'
 import { useData, branchMin } from '@/store/data'
-import { abilities, canWrite, useCurrentUser, useScopeBranch } from '@/store/session'
+import { abilities, canWrite, useCurrentUser, useScopeBranch, granted } from '@/store/session'
 import { loc } from '@/i18n'
 import { stockFigures, type PriceChange, type Product } from '@/data/types'
 import { get } from '@/lib/api'
@@ -88,7 +88,7 @@ export default function Inventory() {
     return { units, value, sellValue, low: rows.filter((r) => r.state === 'low').length, out: rows.filter((r) => r.state === 'out').length }
   }, [rows])
 
-  const canManage = abilities.manageProducts(user.role) && canWrite(user, 'inventory')
+  const canManage = (abilities.manageProducts(user.role) && canWrite(user, 'inventory')) || granted(user, 'inventory')
 
   const columns: Column<Row>[] = [
     {

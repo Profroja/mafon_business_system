@@ -5,7 +5,7 @@ from django.utils import timezone
 from rest_framework import serializers
 
 from apps.org.models import CompanySettings
-from apps.common.access import sees_costs, sees_sell_prices, sets_prices
+from apps.common.access import granted, sees_costs, sees_sell_prices, sets_prices
 from apps.common.errors import BusinessError
 from apps.common.fields import Base64FileField
 from apps.common.models import Sequence
@@ -312,7 +312,7 @@ def can_delete_transfer(tr: Transfer, user) -> bool:
         return False
     if user.role == 'admin' or tr.requested_by_id == user.pk:
         return True
-    return user.role in ('storekeeper', 'branch_manager') and user.branch_id == tr.from_branch_id
+    return (user.role in ('storekeeper', 'branch_manager') or granted(user, 'transfers')) and user.branch_id == tr.from_branch_id
 
 
 def free_to_transfer(product, branch) -> Decimal:
@@ -333,7 +333,7 @@ def transfer_actions(tr: Transfer, user) -> list[str]:
     at_to = user.branch_id == tr.to_branch_id
     if tr.status in ('pending', 'approved') and admin:  # 'approved' only exists on older records
         return ['shipped', 'rejected']
-    if tr.status == 'shipped' and (admin or (at_to and user.role in ('branch_manager', 'storekeeper'))):
+    if tr.status == 'shipped' and (admin or (at_to and (user.role in ('branch_manager', 'storekeeper') or granted(user, 'transfers')))):
         return ['received']
     return []
 
