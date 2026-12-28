@@ -84,7 +84,8 @@ export default function Inventory() {
   const kpi = useMemo(() => {
     const units = rows.reduce((a, r) => a + r.qty, 0)
     const value = rows.reduce((a, r) => a + r.qty * r.p.buyPrice, 0)
-    return { units, value, low: rows.filter((r) => r.state === 'low').length, out: rows.filter((r) => r.state === 'out').length }
+    const sellValue = rows.reduce((a, r) => a + r.qty * priceAt(r.p, r.branchId), 0)
+    return { units, value, sellValue, low: rows.filter((r) => r.state === 'low').length, out: rows.filter((r) => r.state === 'out').length }
   }, [rows])
 
   const canManage = abilities.manageProducts(user.role) && canWrite(user, 'inventory')
@@ -338,10 +339,11 @@ export default function Inventory() {
         }
       />
 
-      <div className={cn('grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3', showCost ? 'xl:grid-cols-5' : 'xl:grid-cols-4')}>
+      <div className={cn('grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3', ['xl:grid-cols-4', 'xl:grid-cols-5', 'xl:grid-cols-6'][(showCost ? 1 : 0) + (showSell ? 1 : 0)])}>
         <KpiCard label={t('inventory.totalProducts')} value={num(products.length)} icon={Package} accent="navy" foot={t('inventory.categoriesCount', { n: categories.length })} />
         <KpiCard label={t('inventory.totalUnits')} value={num(kpi.units)} icon={Boxes} accent="sky" />
         {showCost && <KpiCard label={t('inventory.stockValue')} value={tzsCompact(kpi.value)} icon={PackageCheck} accent="green" foot={t('inventory.atCost')} />}
+        {showSell && <KpiCard label={t('inventory.stockValue')} value={tzsCompact(kpi.sellValue)} icon={Tag} accent="violet" foot={t('inventory.atSell')} />}
         <KpiCard label={t('inventory.lowItems')} value={num(kpi.low)} icon={TriangleAlert} accent="orange" onClick={() => setStatus('low')} />
         <KpiCard label={t('inventory.outOfStock')} value={num(kpi.out)} icon={PackageX} accent="red" onClick={() => setStatus('out')} />
       </div>
@@ -761,19 +763,29 @@ function PricesModal({ product, onClose }: { product: Product; onClose: () => vo
                 <th className="px-3 py-2 text-right font-semibold">{t('prices.oldPrice')}</th>
                 <th className="px-3 py-2 text-right font-semibold">{t('prices.newPrice')}</th>
                 <th className="px-3 py-2 font-semibold">{t('prices.changedBy')}</th>
+                <th className="px-3 py-2 font-semibold">{t('prices.status')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {history.map((h, i) => (
-                <tr key={h.id}>
-                  <td className="px-3 py-2 text-slate-500">{i + 1}</td>
-                  <td className="px-3 py-2 whitespace-nowrap">{fmtDateTime(h.at)}</td>
-                  <td className="px-3 py-2">{h.kind === 'buy' ? t('inventory.buyPrice') : h.kind === 'sell' ? t('prices.default') : (L.branch(h.branchId ?? '')?.name ?? '')}</td>
-                  <td className="tabular px-3 py-2 text-right text-slate-500">{h.oldPrice ? tzs(h.oldPrice) : '—'}</td>
-                  <td className="tabular px-3 py-2 text-right font-semibold text-slate-900">{h.newPrice ? tzs(h.newPrice) : t('prices.removed')}</td>
-                  <td className="px-3 py-2">{L.user(h.by ?? '')?.name ?? '—'}</td>
-                </tr>
-              ))}
+              {history.map((h, i) => {
+                // newest first: the first row for each price (buying, default, or a branch) is the one in use now
+                const active = h.newPrice > 0 && history.findIndex((x) => x.kind === h.kind && x.branchId === h.branchId) === i
+                return (
+                  <tr key={h.id} className={active ? 'bg-emerald-50/60' : ''}>
+                    <td className="px-3 py-2 text-slate-500">{i + 1}</td>
+                    <td className="px-3 py-2 whitespace-nowrap">{fmtDateTime(h.at)}</td>
+                    <td className="px-3 py-2">{h.kind === 'buy' ? t('inventory.buyPrice') : h.kind === 'sell' ? t('prices.default') : (L.branch(h.branchId ?? '')?.name ?? '')}</td>
+                    <td className="tabular px-3 py-2 text-right text-slate-500">{h.oldPrice ? tzs(h.oldPrice) : '—'}</td>
+                    <td className={cn('tabular px-3 py-2 text-right', active ? 'font-semibold text-slate-900' : 'text-slate-500 line-through')}>
+                      {h.newPrice ? tzs(h.newPrice) : t('prices.removed')}
+                    </td>
+                    <td className="px-3 py-2">{L.user(h.by ?? '')?.name ?? '—'}</td>
+                    <td className="px-3 py-2">
+                      <Badge tone={active ? 'green' : 'neutral'}>{t(active ? 'prices.active' : 'prices.inactive')}</Badge>
+                    </td>
+                  </tr>
+                )
+              })}
             </tbody>
           </table>
         </div>

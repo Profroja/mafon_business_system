@@ -222,7 +222,26 @@ export default function Reports() {
           <Card className="lg:col-span-2">
             <CardHeader tone="blue" title={t('reports.byDay')} subtitle={rangeLabel} />
             <div className="px-3 pb-4 pt-4">
-              <ColumnChart data={days.map(([d, v]) => ({ label: fmtDate(`${d}T12:00:00`, { day: 'numeric', month: 'short' }), value: v.total }))} label={t('reports.revenue')} />
+              {branchId ? (
+                <ColumnChart data={days.map(([d, v]) => ({ label: fmtDate(`${d}T12:00:00`, { day: 'numeric', month: 'short' }), value: v.total }))} label={t('reports.revenue')} />
+              ) : (
+                <GroupedColumns
+                  data={days.map(([d]) => ({
+                    label: fmtDate(`${d}T12:00:00`, { day: 'numeric', month: 'short' }),
+                    ...Object.fromEntries(
+                      branches.map((b) => [
+                        b.id,
+                        sum(
+                          sales.filter((s) => s.branchId === b.id && isoDay(new Date(s.date)) === d),
+                          (s) => s.total,
+                        ),
+                      ]),
+                    ),
+                  }))}
+                  keys={branches.map((b) => ({ key: b.id, label: b.name }))}
+                  colors={['#30528a', '#00a3a3', '#e08a1e', '#8b5cf6', '#d9465f', '#2f9e44', '#64748b', '#b45309']}
+                />
+              )}
             </div>
           </Card>
           <Card>
