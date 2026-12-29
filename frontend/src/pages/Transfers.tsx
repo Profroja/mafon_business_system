@@ -391,53 +391,91 @@ export default function Transfers() {
               </div>
             </div>
           )}
-          <ul className="mt-4 divide-y divide-slate-100 rounded-xl border border-line">
-            {selected.items.map((i) => {
-              const p = L.product(i.productId)
-              const got = i.receivedQty
-              return (
-                <li key={i.productId} className="flex items-center justify-between gap-3 px-4 py-3">
-                  <p className="text-[13px] font-medium text-slate-800">{p?.name}</p>
-                  <span className="tabular text-right text-sm font-semibold">
-                    {num(i.qty)} <span className="text-xs font-normal text-slate-500">{loc(L.unit(p?.unitId ?? '')?.name).toLowerCase()}</span>
-                    {got != null && <span className={cn('block text-[11.5px] font-medium', got < i.qty ? 'text-amber-700' : 'text-emerald-700')}>{t('transfers.receivedN', { n: num(got) })}</span>}
-                  </span>
-                </li>
-              )
-            })}
-          </ul>
+          <p className="mt-5 mb-2 text-[12px] font-semibold tracking-wide text-slate-500 uppercase">{t('transfers.itemsTitle')}</p>
+          <div className="overflow-x-auto rounded-xl border border-line">
+            <table className="w-full text-[13px]">
+              <thead className="bg-navy-900 text-left text-[11.5px] text-white">
+                <tr>
+                  <th className="px-3 py-2 font-semibold w-8">S/N</th>
+                  <th className="px-3 py-2 font-semibold">{t('stockIn.product')}</th>
+                  <th className="px-3 py-2 font-semibold">{t('inventory.unit')}</th>
+                  <th className="px-3 py-2 font-semibold text-right">{t('transfers.sentQty')}</th>
+                  <th className="px-3 py-2 font-semibold text-right">{t('transfers.receivedQty')}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {selected.items.map((i, n) => {
+                  const p = L.product(i.productId)
+                  const got = i.receivedQty
+                  return (
+                    <tr key={i.productId} className="even:bg-slate-50/60">
+                      <td className="px-3 py-2 text-slate-400">{n + 1}</td>
+                      <td className="px-3 py-2 font-medium text-slate-800">{p?.name}</td>
+                      <td className="px-3 py-2 text-slate-500">{loc(L.unit(p?.unitId ?? '')?.name)}</td>
+                      <td className="tabular px-3 py-2 text-right font-semibold text-slate-900">{num(i.qty)}</td>
+                      <td className={cn('tabular px-3 py-2 text-right font-semibold', got == null ? 'text-slate-400' : got < i.qty ? 'text-amber-700' : 'text-emerald-700')}>
+                        {got == null ? '—' : num(got)}
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+              <tfoot className="border-t border-line bg-slate-50 text-[12.5px] font-semibold">
+                <tr>
+                  <td className="px-3 py-2" colSpan={3}>
+                    {t('common.total')}
+                  </td>
+                  <td className="tabular px-3 py-2 text-right">{num(selected.items.reduce((x, i) => x + i.qty, 0))}</td>
+                  <td className="tabular px-3 py-2 text-right">{selected.items.some((i) => i.receivedQty != null) ? num(selected.items.reduce((x, i) => x + (i.receivedQty ?? 0), 0)) : '—'}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
           {selected.note && <p className="mt-4 rounded-xl bg-slate-50 px-4 py-3 text-[13px] text-slate-600">{selected.note}</p>}
 
-          <ul className="mt-5 space-y-2 text-[13px]">
-            {selected.history.map((h) => (
-              <li key={h.status + h.at}>
-                <div className="flex items-center justify-between gap-3">
-                  <TransferBadge status={h.status} />
-                  <span className="text-right text-xs text-slate-500">
-                    {fmtDateTime(h.at)} · {L.user(h.by)?.name}
-                  </span>
-                </div>
-                {h.note && (
-                  <p className="mt-1 rounded-lg bg-red-50 px-3 py-1.5 text-[12px] text-red-700">
-                    {t('transfers.cancelReason')}: {h.note}
-                  </p>
-                )}
-                {(h.signature || h.carrier) && (
-                  <div className="mt-1.5 flex items-end justify-between gap-3 rounded-xl border border-line bg-slate-50/60 px-3 py-2">
-                    <div className="text-[12px] text-slate-600">
-                      <p className="font-medium text-slate-700">{t(`transfers.signedAs.${h.status}`)}</p>
+          <p className="mt-5 mb-2 text-[12px] font-semibold tracking-wide text-slate-500 uppercase">{t('transfers.historyTitle')}</p>
+          <div className="overflow-x-auto rounded-xl border border-line">
+            <table className="w-full min-w-[520px] text-[13px]">
+              <thead className="bg-navy-900 text-left text-[11.5px] text-white">
+                <tr>
+                  <th className="px-3 py-2 font-semibold w-8">S/N</th>
+                  <th className="px-3 py-2 font-semibold">{t('transfers.step')}</th>
+                  <th className="px-3 py-2 font-semibold">{t('common.date')}</th>
+                  <th className="px-3 py-2 font-semibold">{t('transfers.doneBy')}</th>
+                  <th className="px-3 py-2 font-semibold">{t('transfers.details2')}</th>
+                  <th className="px-3 py-2 font-semibold">{t('sign.signature')}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {selected.history.map((h, n) => (
+                  <tr key={h.status + h.at} className="align-middle even:bg-slate-50/60">
+                    <td className="px-3 py-2 text-slate-400">{n + 1}</td>
+                    <td className="px-3 py-2">
+                      <TransferBadge status={h.status} />
+                    </td>
+                    <td className="px-3 py-2 text-xs whitespace-nowrap text-slate-600">{fmtDateTime(h.at)}</td>
+                    <td className="px-3 py-2 font-medium text-slate-800">{L.user(h.by)?.name}</td>
+                    <td className="px-3 py-2 text-[12px] text-slate-600">
                       {h.carrier && (
-                        <p>
+                        <span className="block">
                           {t('transfers.carrier')}: <span className="font-semibold text-slate-900">{h.carrier}</span>
-                        </p>
+                        </span>
                       )}
-                    </div>
-                    {h.signature && <img src={h.signature} alt={t('sign.signature')} className="h-14 max-w-[55%] object-contain" />}
-                  </div>
-                )}
-              </li>
-            ))}
-          </ul>
+                      {h.note && (
+                        <span className="block text-red-700">
+                          {t('transfers.cancelReason')}: {h.note}
+                        </span>
+                      )}
+                      {!h.carrier && !h.note && '—'}
+                    </td>
+                    <td className="px-3 py-1.5">
+                      {h.signature ? <img src={h.signature} alt={t('sign.signature')} className="h-10 max-w-[140px] object-contain" /> : <span className="text-slate-400">—</span>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </Drawer>
       )}
     </div>

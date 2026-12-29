@@ -651,6 +651,11 @@ const sw = {
     atMain: 'Ipo Stoo Kuu: {{n}}',
   },
   transfers: {
+    itemsTitle: 'Bidhaa Zinazohamishwa',
+    historyTitle: 'Hatua za Uhamisho',
+    step: 'Hatua',
+    doneBy: 'Mhusika',
+    details2: 'Maelezo',
     cancelReason: 'Sababu ya kusitisha',
     print: 'Chapisha Hati',
     docTitle: 'Hati ya Uhamisho {{code}}',

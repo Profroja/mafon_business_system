@@ -653,6 +653,11 @@ const en: Dict = {
     atMain: 'At Main Store: {{n}}',
   },
   transfers: {
+    itemsTitle: 'Products Transferred',
+    historyTitle: 'Transfer Steps',
+    step: 'Step',
+    doneBy: 'Done By',
+    details2: 'Details',
     cancelReason: 'Reason for cancelling',
     print: 'Print Document',
     docTitle: 'Transfer Document {{code}}',
