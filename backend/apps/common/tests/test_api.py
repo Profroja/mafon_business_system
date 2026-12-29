@@ -907,6 +907,12 @@ class TesterFeedbackTests(Base):
         gm, mgr = self.client_for(self.admin), self.client_for(self.mgr1)
         tid = mgr.post('/api/transfers', {'fromBranchId': str(self.main.pk), 'toBranchId': str(self.b1.pk), 'items': [{'productId': str(self.prod.pk), 'qty': 10}]}, format='json').json()['id']
         url, before = f'/api/transfers/{tid}/status', self.qty(self.main)
+        # the manager cancels an approved transfer only with a reason
+        t2 = mgr.post('/api/transfers', {'fromBranchId': str(self.main.pk), 'toBranchId': str(self.b1.pk), 'items': [{'productId': str(self.prod.pk), 'qty': 1}]}, format='json').json()['id']
+        gm.post(f'/api/transfers/{t2}/status', {'status': 'approved', 'signature': sig}, format='json')
+        self.assertEqual(gm.post(f'/api/transfers/{t2}/status', {'status': 'rejected'}, format='json').json()['code'], 'reason_required')
+        r = gm.post(f'/api/transfers/{t2}/status', {'status': 'rejected', 'note': 'Gari halipo'}, format='json')
+        self.assertEqual((r.json()['status'], r.json()['history'][-1]['note']), ('rejected', 'Gari halipo'))
         self.assertEqual(gm.post(url, {'status': 'approved'}, format='json').json()['code'], 'signature_required')
         r = gm.post(url, {'status': 'approved', 'signature': sig}, format='json')
         self.assertEqual((r.status_code, r.json()['status']), (200, 'approved'), r.content)

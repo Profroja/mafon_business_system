@@ -260,7 +260,7 @@ class TransferSerializer(serializers.ModelSerializer):
         ]
         data['receive_note'] = instance.receive_note
         data['short'] = any(i.received_qty is not None and i.received_qty < i.qty for i in instance.items.all())
-        data['history'] = [{'status': e.status, 'at': e.at.isoformat(), 'by': str(e.by_id), 'signature': e.signature, 'carrier': e.carrier} for e in instance.history.all()]
+        data['history'] = [{'status': e.status, 'at': e.at.isoformat(), 'by': str(e.by_id), 'signature': e.signature, 'carrier': e.carrier, 'note': e.note} for e in instance.history.all()]
         return data
 
     def validate(self, attrs):
@@ -340,7 +340,9 @@ def transfer_actions(tr: Transfer, user) -> list[str]:
         # approve (signed) -> someone at the sending store releases the goods (signed) -> the branch receives (signed)
         if tr.status == 'pending' and admin:
             return ['approved', 'rejected']
-        if tr.status == 'approved' and (admin or (user.branch_id == tr.from_branch_id and store_staff)):
+        if tr.status == 'approved' and admin:
+            return ['shipped', 'rejected']  # the manager may still cancel before the goods leave
+        if tr.status == 'approved' and user.branch_id == tr.from_branch_id and store_staff:
             return ['shipped']
     elif tr.status in ('pending', 'approved') and admin:  # 'approved' only exists on older records
         return ['shipped', 'rejected']
@@ -430,6 +432,8 @@ def change_transfer_status(tr: Transfer, new_status: str, user, prices: dict | N
         tr = Transfer.objects.select_for_update().get(pk=tr.pk)
         if new_status not in transfer_actions(tr, user):  # re-check after lock
             raise BusinessError('This transfer has already changed.', code='stale')
+        if new_status == 'rejected' and len((note or '').strip()) < 3:
+            raise BusinessError('Write the reason for cancelling the transfer.', code='reason_required')
         signed = signed_transfers()
         approving = new_status == 'approved' or (new_status == 'shipped' and tr.status == 'pending')
         carrier = (carrier or '').strip()[:120]
@@ -466,7 +470,7 @@ def change_transfer_status(tr: Transfer, new_status: str, user, prices: dict | N
         tr.status = new_status
         tr.receive_note = note.strip() if new_status == 'received' else tr.receive_note
         tr.save(update_fields=['status', 'receive_note', 'updated_at'])
-        TransferEvent.objects.create(transfer=tr, status=new_status, by=user, signature=signature if signed else '', carrier=carrier if new_status == 'shipped' else '')
+        TransferEvent.objects.create(transfer=tr, status=new_status, by=user, signature=signature if signed else '', carrier=carrier if new_status == 'shipped' else '', note=note.strip()[:300] if new_status == 'rejected' else '')
     return tr
 
 

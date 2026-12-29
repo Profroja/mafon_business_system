@@ -53,7 +53,7 @@ export function Modal({
           size === 'sm' ? 'sm:max-w-md' : size === 'md' ? 'sm:max-w-xl' : size === 'lg' ? 'sm:max-w-3xl' : 'sm:max-w-5xl',
         )}
       >
-        <div className="flex items-start justify-between gap-4 border-b border-line px-6 py-4">
+        <div className="flex items-start justify-between gap-4 border-b border-line px-4 py-4 sm:px-6">
           <div>
             <h2 className="text-base font-semibold text-slate-900">{title}</h2>
             {subtitle && <p className="mt-0.5 text-[13px] text-slate-500">{subtitle}</p>}
@@ -62,8 +62,8 @@ export function Modal({
             <X className="size-4" />
           </button>
         </div>
-        <div className="overflow-y-auto px-6 py-5">{children}</div>
-        {footer && <div className="flex flex-wrap justify-end gap-2 border-t border-line bg-slate-50/60 px-6 py-3.5 sm:rounded-b-2xl">{footer}</div>}
+        <div className="overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">{children}</div>
+        {footer && <div className="flex flex-wrap justify-end gap-2 border-t border-line bg-slate-50/60 px-4 py-3 sm:rounded-b-2xl sm:px-6 sm:py-3.5">{footer}</div>}
       </div>
     </div>,
     document.body,
@@ -118,7 +118,7 @@ export function Drawer({ open, onClose, title, subtitle, children, footer }: { o
     <div className="fixed inset-0 z-50">
       <div className="animate-fade-in absolute inset-0 bg-slate-900/40 backdrop-blur-[2px]" onClick={onClose} />
       <aside className="animate-fade-in absolute top-1/2 left-1/2 flex max-h-[90vh] w-[calc(100%-2rem)] max-w-2xl -translate-x-1/2 -translate-y-1/2 flex-col rounded-2xl bg-white shadow-[var(--shadow-pop)]">
-        <div className="flex items-start justify-between gap-4 border-b border-line px-6 py-4">
+        <div className="flex items-start justify-between gap-4 border-b border-line px-4 py-4 sm:px-6">
           <div>
             <h2 className="text-base font-semibold text-slate-900">{title}</h2>
             {subtitle && <p className="mt-0.5 text-[13px] text-slate-500">{subtitle}</p>}

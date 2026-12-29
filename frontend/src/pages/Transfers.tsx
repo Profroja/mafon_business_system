@@ -1,3 +1,4 @@
+import { ReasonDialog } from '@/components/EditLog'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ArrowRight, BadgeCheck, PackageCheck, PackageOpen, Printer, Plus, Trash2, TriangleAlert, Truck, X } from 'lucide-react'
@@ -7,7 +8,7 @@ import { errorMessage, fieldErrors, toastError } from '@/lib/errors'
 import { AmountInput, Button, Card, Field, Input, PageHeader, Select, Textarea, CardHeader } from '@/components/ui/primitives'
 import { DataTable, TwoLine, type Column } from '@/components/ui/DataTable'
 import { FilterSelect, SearchBox, Toolbar } from '@/components/ui/Toolbar'
-import { ConfirmDialog, Drawer, Modal } from '@/components/ui/overlays'
+import { Drawer, Modal } from '@/components/ui/overlays'
 import { SearchSelect } from '@/components/ui/SearchSelect'
 import { NoBranchesYet, TransferBadge, useLookups } from '@/components/domain'
 import { useData } from '@/store/data'
@@ -58,7 +59,6 @@ export default function Transfers() {
   const L = useLookups()
   const branches = useData((s) => s.branches)
   const all = useData((s) => s.transfers)
-  const setStatus = useData((s) => s.setTransferStatus)
   const deleteTransfer = useData((s) => s.deleteTransfer)
 
   const [q, setQ] = useState('')
@@ -311,17 +311,15 @@ export default function Transfers() {
         />
       )}
       {pending && pending.action === 'rejected' && (
-        <ConfirmDialog
-          open
-          onClose={() => setPending(null)}
-          tone={meta[pending.action].tone}
+        <ReasonDialog
           title={t(meta[pending.action].title, { code: pending.tr.code })}
           message={`${pending.tr.items.map((i) => `${num(i.qty)} × ${L.product(i.productId)?.name}`).join(', ')} · ${L.branch(pending.tr.fromBranchId)?.name} → ${L.branch(pending.tr.toBranchId)?.name}. ${t(meta[pending.action].text)}`}
           confirmLabel={t(meta[pending.action].label)}
-          onConfirm={async () => {
-            await setStatus(pending.tr.id, pending.action)
+          onClose={() => setPending(null)}
+          onConfirm={async (reason) => {
+            await useData.getState().setTransferStatus(pending.tr.id, 'rejected', { note: reason })
             setSelectedId(null)
-            toast.success(t('transfers.updated', { code: pending.tr.code, status: t(`transferStatus.${pending.action}`) }))
+            toast.success(t('transfers.updated', { code: pending.tr.code, status: t('transferStatus.rejected') }))
           }}
         />
       )}
@@ -361,7 +359,7 @@ export default function Transfers() {
                       {t('common.delete')}
                     </Button>
                   )}
-                  {user.role === 'admin' && (selected.status === 'pending' || (selected.status === 'approved' && !signedTransfers())) && (
+                  {user.role === 'admin' && (selected.status === 'pending' || selected.status === 'approved') && (
                     <Button variant="secondary" icon={X} onClick={() => setPending({ tr: selected, action: 'rejected' })}>
                       {t('transfers.reject')}
                     </Button>
@@ -419,6 +417,11 @@ export default function Transfers() {
                     {fmtDateTime(h.at)} · {L.user(h.by)?.name}
                   </span>
                 </div>
+                {h.note && (
+                  <p className="mt-1 rounded-lg bg-red-50 px-3 py-1.5 text-[12px] text-red-700">
+                    {t('transfers.cancelReason')}: {h.note}
+                  </p>
+                )}
                 {(h.signature || h.carrier) && (
                   <div className="mt-1.5 flex items-end justify-between gap-3 rounded-xl border border-line bg-slate-50/60 px-3 py-2">
                     <div className="text-[12px] text-slate-600">
@@ -738,71 +741,60 @@ function TransferActionModal({ tr, action, onClose, onDone }: { tr: Transfer; ac
     >
       <p className="mb-3 text-[13px] text-slate-600">{t(release ? 'transfers.releaseHelp' : ship ? (canPrice ? 'transfers.shipPriceHelp' : 'transfers.shipText') : 'transfers.receiveHelp')}</p>
       {canEdit && <p className="mb-3 text-[12.5px] text-slate-500">{t('transfers.editHelp')}</p>}
-      <div className="overflow-x-auto rounded-xl border border-line">
-        <table className="w-full min-w-[420px] text-[13px]">
-          <thead className="bg-slate-50 text-left text-[11.5px] text-slate-500">
-            <tr>
-              <th className="px-3 py-2 font-medium">{t('stockIn.product')}</th>
-              <th className="px-3 py-2 text-right font-medium">{t(ship ? 'closing.qty' : release ? 'transfers.approvedQty' : 'transfers.sentQty')}</th>
-              {canPrice && <th className="px-3 py-2 text-right font-medium">{t('transfers.priceAt', { branch: L.branch(tr.toBranchId)?.name ?? '' })}</th>}
-              {!ship && <th className="px-3 py-2 text-right font-medium">{t(release ? 'transfers.takenOutQty' : 'transfers.receivedQty')}</th>}
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {tr.items.map((i) => {
-              const p = L.product(i.productId)
-              const less = !ship && Number(got[i.productId] || 0) < i.qty
-              return (
-                <tr key={i.productId}>
-                  <td className="px-3 py-2 font-medium text-slate-800">{p?.name}</td>
+      {/* one card per product: stacks on phones, a row on wider screens */}
+      <ul className="divide-y divide-slate-100 rounded-xl border border-line">
+        {tr.items.map((i) => {
+          const p = L.product(i.productId)
+          const less = !ship && Number(got[i.productId] || 0) < i.qty
+          return (
+            <li key={i.productId} className="flex flex-col gap-2 px-3 py-2.5 sm:flex-row sm:items-center sm:gap-3">
+              <p className="min-w-0 flex-1 text-[13px] font-medium text-slate-800">{p?.name}</p>
+              <div className="flex flex-wrap items-end gap-2 sm:flex-nowrap">
+                <label className="flex flex-col gap-0.5 text-[11px] text-slate-500">
+                  {t(ship ? 'closing.qty' : release ? 'transfers.approvedQty' : 'transfers.sentQty')}
                   {canEdit ? (
-                    <td className="px-3 py-1.5 text-right">
-                      <div className="flex items-center justify-end gap-1.5">
-                        <AmountInput
-                          decimals
-                          className={cn('tabular h-9 w-24 text-right', Number(qtys[i.productId] || 0) !== i.qty && 'border-amber-400 bg-amber-50')}
-                          value={qtys[i.productId] ?? ''}
-                          onValueChange={(v) => setQtys((x) => ({ ...x, [i.productId]: v }))}
-                        />
-                        <button
-                          type="button"
-                          title={t('transfers.removeLine')}
-                          onClick={() => setQtys((x) => ({ ...x, [i.productId]: '0' }))}
-                          className="grid size-8 cursor-pointer place-items-center rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600"
-                        >
-                          <Trash2 className="size-4" />
-                        </button>
-                      </div>
-                    </td>
-                  ) : (
-                    <td className="tabular px-3 py-2 text-right">{num(i.qty)}</td>
-                  )}
-                  {canPrice && (
-                    <td className="px-3 py-1.5 text-right">
-                      <AmountInput
-                        className="tabular ml-auto h-9 w-36 text-right"
-                        value={prices[i.productId] ?? ''}
-                        onValueChange={(v) => setPrices((x) => ({ ...x, [i.productId]: v }))}
-                        placeholder="0"
-                      />
-                    </td>
-                  )}
-                  {!ship && (
-                    <td className="px-3 py-1.5 text-right">
+                    <span className="flex items-center gap-1">
                       <AmountInput
                         decimals
-                        className={cn('tabular ml-auto h-9 w-28 text-right', less && 'border-amber-400 bg-amber-50')}
-                        value={got[i.productId] ?? ''}
-                        onValueChange={(v) => setGot((x) => ({ ...x, [i.productId]: v }))}
+                        className={cn('tabular h-9 w-24 text-right', Number(qtys[i.productId] || 0) !== i.qty && 'border-amber-400 bg-amber-50')}
+                        value={qtys[i.productId] ?? ''}
+                        onValueChange={(v) => setQtys((x) => ({ ...x, [i.productId]: v }))}
                       />
-                    </td>
+                      <button
+                        type="button"
+                        title={t('transfers.removeLine')}
+                        onClick={() => setQtys((x) => ({ ...x, [i.productId]: '0' }))}
+                        className="grid size-8 cursor-pointer place-items-center rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600"
+                      >
+                        <Trash2 className="size-4" />
+                      </button>
+                    </span>
+                  ) : (
+                    <span className="tabular flex h-9 items-center text-[13px] font-semibold text-slate-900">{num(i.qty)}</span>
                   )}
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
-      </div>
+                </label>
+                {canPrice && (
+                  <label className="flex flex-col gap-0.5 text-[11px] text-slate-500">
+                    {t('transfers.priceAt', { branch: L.branch(tr.toBranchId)?.name ?? '' })}
+                    <AmountInput className="tabular h-9 w-32 text-right" value={prices[i.productId] ?? ''} onValueChange={(v) => setPrices((x) => ({ ...x, [i.productId]: v }))} placeholder="0" />
+                  </label>
+                )}
+                {!ship && (
+                  <label className="flex flex-col gap-0.5 text-[11px] text-slate-500">
+                    {t(release ? 'transfers.takenOutQty' : 'transfers.receivedQty')}
+                    <AmountInput
+                      decimals
+                      className={cn('tabular h-9 w-28 text-right', less && 'border-amber-400 bg-amber-50')}
+                      value={got[i.productId] ?? ''}
+                      onValueChange={(v) => setGot((x) => ({ ...x, [i.productId]: v }))}
+                    />
+                  </label>
+                )}
+              </div>
+            </li>
+          )
+        })}
+      </ul>
       {release && (
         <Field label={t('transfers.carrier')} required className="mt-4" error={tried && carrier.trim().length < 2 ? t('transfers.carrierRequired') : undefined}>
           <Input value={carrier} onChange={(e) => setCarrier(e.target.value)} placeholder={t('transfers.carrierPh')} />

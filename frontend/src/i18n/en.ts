@@ -653,6 +653,7 @@ const en: Dict = {
     atMain: 'At Main Store: {{n}}',
   },
   transfers: {
+    cancelReason: 'Reason for cancelling',
     print: 'Print Document',
     docTitle: 'Transfer Document {{code}}',
     requestedBy: 'Requested by',
@@ -1008,6 +1009,7 @@ const en: Dict = {
     default: 'default',
   },
   closing: {
+    workshopIncl: 'Including workshop (cash {{cash}})',
     comment: 'Comment for the branch',
     commentHint: 'Optional. The branch sees it with the approval.',
     commentPh: 'e.g. Good work; send the bank slip earlier tomorrow',

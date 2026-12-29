@@ -9,7 +9,7 @@ import { Panel, pt } from '@/components/ui/Panel'
 import { AttachmentLink, AttachmentPicker, type Attachment } from '@/components/AttachmentPicker'
 import { NoBranchesYet, PaymentLabel, expensePurpose, useLookups, PaidFromPill } from '@/components/domain'
 import { toastError } from '@/lib/errors'
-import { useData } from '@/store/data'
+import { isWorkshopSale, useData } from '@/store/data'
 import { abilities, useCurrentUser, useScopeBranch, granted } from '@/store/session'
 import { dayMoney, weekDays, type DayMoney } from '@/lib/money'
 import type { DailyClosing as Closing } from '@/data/types'
@@ -414,6 +414,16 @@ function CloseDayModal({
       .flatMap((s) => saleParts(s))
       .filter((p) => p.method === m)
       .reduce((a, p) => a + p.amount, 0)
+  // workshop jobs are part of the day's sales; their cash joins the day's cash
+  const products = useData((s) => s.products)
+  const jobs = row.m.sales.filter((s) => isWorkshopSale(s, products))
+  const workshop = {
+    total: jobs.reduce((x, s) => x + s.total, 0),
+    cash: jobs
+      .flatMap((s) => saleParts(s))
+      .filter((p) => p.method === 'cash')
+      .reduce((x, p) => x + p.amount, 0),
+  }
   const lipa = (['mpesa', 'tigopesa', 'airtel'] as const).map((m) => ({ m, v: byMethod(m) })).filter((x) => x.v > 0)
   const choices: { key: CashChoice; label: string; icon: typeof Vault }[] = [
     { key: 'safe', label: t('closing.toSafe'), icon: Vault },
@@ -471,6 +481,12 @@ function CloseDayModal({
               <dt className="text-slate-900">{t('closing.totalSales')}</dt>
               <dd className="tabular text-slate-900">{num(row.m.total)}</dd>
             </div>
+            {workshop.total > 0 && (
+              <div className="flex justify-between gap-4 pl-3 text-[12.5px] text-slate-500">
+                <dt>· {t('closing.workshopIncl', { cash: num(workshop.cash) })}</dt>
+                <dd className="tabular">{num(workshop.total)}</dd>
+              </div>
+            )}
           </dl>
           <dl className="flex flex-col space-y-1.5 rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 text-sm">
             <p className="mb-2 text-[12px] font-semibold tracking-wide text-slate-500 uppercase">{t('closing.cashCalc')}</p>

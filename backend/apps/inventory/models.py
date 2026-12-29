@@ -164,6 +164,7 @@ class TransferEvent(models.Model):
     at = models.DateTimeField(auto_now_add=True)
     signature = models.TextField(blank=True)  # drawn signature, a PNG data URL
     carrier = models.CharField(max_length=120, blank=True)  # on release: who took the goods out of the store
+    note = models.CharField(max_length=300, blank=True)  # on cancel: the manager's reason
 
     class Meta:
         ordering = ['at']

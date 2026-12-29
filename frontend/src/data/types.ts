@@ -237,7 +237,7 @@ export interface Transfer {
   status: TransferStatus
   requestedBy: string
   /** signature: drawn signature (PNG data URL) when transfers are signed; carrier: who took the goods out */
-  history: { status: TransferStatus; at: string; by: string; signature?: string; carrier?: string }[]
+  history: { status: TransferStatus; at: string; by: string; signature?: string; carrier?: string; note?: string }[]
 }
 
 export type ExpenseCategory = 'rent' | 'electricity' | 'water' | 'transport' | 'salaries' | 'maintenance' | 'communication' | 'security' | 'waste' | 'marketing' | 'other'
