@@ -951,6 +951,12 @@ class TesterFeedbackTests(Base):
         self.assertEqual((r.json()['total'], r.json()['items'][0]['note']), (45000, 'Geti la mteja'))
         self.assertFalse(StockLevel.objects.filter(product=job).exists())
         self.assertFalse(StockMovement.objects.filter(product=job).exists())
+        r = s1.post('/api/sales', {'items': [{'serviceName': 'Kukata  bati', 'price': 5000, 'note': 'Bati 4'}], 'paymentMethod': 'cash', 'status': 'completed'}, format='json')
+        self.assertEqual(r.status_code, 201, r.content)
+        new = Product.objects.get(name='Kukata bati')
+        self.assertTrue(new.is_service)
+        r = s1.post('/api/sales', {'items': [{'serviceName': 'kukata bati', 'price': 3000, 'note': 'Bati 2'}], 'paymentMethod': 'cash', 'status': 'completed'}, format='json')
+        self.assertEqual(r.json()['items'][0]['productId'], str(new.pk))
         mixed = {'items': [line, {'productId': str(self.prod.pk), 'qty': 1, 'price': 28000}], 'paymentMethod': 'cash', 'status': 'completed'}
         self.assertEqual(s1.post('/api/sales', mixed, format='json').json()['code'], 'mixed_services')
         r = self.client_for(self.admin).get('/api/products')

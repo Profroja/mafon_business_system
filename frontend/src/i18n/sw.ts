@@ -864,6 +864,9 @@ const sw = {
     typeBranch: 'Tawi la Kawaida',
   },
   workshop: {
+    other: 'Nyingine (andika)',
+    otherName: 'Ni huduma gani?',
+    otherPh: 'mf. Kukata bati',
     title: 'Workshop',
     subtitle: 'Kazi za ufundi zisizo na bei rasmi; bei inakubaliwa kwa kila kazi',
     record: 'Rekodi Kazi',

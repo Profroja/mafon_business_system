@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { CalendarDays, Coins, Hammer, Pencil, Plus, Wrench } from 'lucide-react'
+import { CalendarDays, Coins, Hammer, Plus } from 'lucide-react'
 import { toast } from '@/lib/alert'
 import { toastError } from '@/lib/errors'
 import { AmountInput, Button, Card, CardHeader, Field, Input, PageHeader, Select } from '@/components/ui/primitives'
@@ -10,11 +10,9 @@ import { FilterSelect, SearchBox, Toolbar } from '@/components/ui/Toolbar'
 import { DateRangeFilter, defaultRange, rangeBounds, type RangeValue } from '@/components/ui/DateRange'
 import { Modal } from '@/components/ui/overlays'
 import { NoBranchesYet, PaymentLabel, useLookups } from '@/components/domain'
-import { ProductFormModal } from '@/components/ProductFormModal'
 import { isWorkshopSale, useData } from '@/store/data'
-import { abilities, canWrite, granted, useCurrentUser, useScopeBranch } from '@/store/session'
+import { canWrite, useCurrentUser, useScopeBranch } from '@/store/session'
 import { inRange } from '@/lib/analytics'
-import { loc } from '@/i18n'
 import type { PaymentMethod, Product, Sale } from '@/data/types'
 import { fmtDateTime, isoDay, num, tzs } from '@/lib/utils'
 
@@ -34,7 +32,6 @@ export default function Workshop() {
   const [range, setRange] = useState<RangeValue>(defaultRange('30'))
   const [branch, setBranch] = useState('all')
   const [recording, setRecording] = useState(false)
-  const [editing, setEditing] = useState<Product | 'new' | null>(null)
 
   const services = useMemo(() => products.filter((p) => p.isService).sort((a, b) => a.name.localeCompare(b.name)), [products])
   const jobs = useMemo(
@@ -55,7 +52,6 @@ export default function Workshop() {
   const todayIncome = jobs.filter((j) => isoDay(new Date(j.date)) === today).reduce((a, j) => a + j.total, 0)
 
   const canRecord = user.role !== 'admin' && canWrite(user, 'workshop') && !!user.branchId
-  const canManage = (abilities.manageProducts(user.role) && canWrite(user, 'inventory')) || granted(user, 'inventory')
 
   const columns: Column<Sale>[] = [
     { key: 'date', header: t('common.date'), render: (j) => fmtDateTime(j.date), sortValue: (j) => j.date },
@@ -76,7 +72,7 @@ export default function Workshop() {
         subtitle={t('workshop.subtitle')}
         actions={
           canRecord && (
-            <Button icon={Plus} onClick={() => setRecording(true)} disabled={!services.length}>
+            <Button icon={Plus} onClick={() => setRecording(true)}>
               {t('workshop.record')}
             </Button>
           )
@@ -117,38 +113,7 @@ export default function Workshop() {
         />
       </Card>
 
-      <Card className="overflow-hidden">
-        <CardHeader
-          tone="green"
-          icon={Wrench}
-          title={t('workshop.services')}
-          subtitle={t('workshop.servicesSub')}
-          action={
-            canManage && (
-              <Button size="sm" icon={Plus} onClick={() => setEditing('new')}>
-                {t('workshop.newService')}
-              </Button>
-            )
-          }
-        />
-        {services.length === 0 ? (
-          <p className="px-5 py-8 text-center text-sm text-slate-500">{t('workshop.noServices')}</p>
-        ) : (
-          <ul className="divide-y divide-slate-100">
-            {services.map((p, i) => (
-              <li key={p.id} className="flex items-center gap-3 px-5 py-2.5 text-sm">
-                <span className="w-6 text-xs text-slate-400">{i + 1}</span>
-                <span className="flex-1 font-medium text-slate-800">{p.name}</span>
-                <span className="text-xs text-slate-500">{loc(L.category(p.categoryId)?.name)}</span>
-                {canManage && <Button size="sm" variant="secondary" icon={Pencil} onClick={() => setEditing(p)} aria-label={t('common.edit')} />}
-              </li>
-            ))}
-          </ul>
-        )}
-      </Card>
-
       {recording && <JobModal services={services} branchId={user.branchId!} onClose={() => setRecording(false)} />}
-      {editing && <ProductFormModal service product={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} />}
     </div>
   )
 }
@@ -156,7 +121,8 @@ export default function Workshop() {
 function JobModal({ services, branchId, onClose }: { services: Product[]; branchId: string; onClose: () => void }) {
   const { t } = useTranslation()
   const addSale = useData((s) => s.addSale)
-  const [productId, setProductId] = useState(services.length === 1 ? services[0].id : '')
+  const [productId, setProductId] = useState('')
+  const [other, setOther] = useState('')
   const [note, setNote] = useState('')
   const [price, setPrice] = useState('')
   const [method, setMethod] = useState<PaymentMethod>('cash')
@@ -167,6 +133,7 @@ function JobModal({ services, branchId, onClose }: { services: Product[]; branch
   const submit = async () => {
     const e: Record<string, string> = {}
     if (!productId) e.productId = t('validation.required')
+    if (productId === 'other' && !other.trim()) e.other = t('validation.required')
     if (!note.trim()) e.note = t('validation.required')
     if (!(Number(price) > 0)) e.price = t('validation.positive')
     setErrors(e)
@@ -176,12 +143,13 @@ function JobModal({ services, branchId, onClose }: { services: Product[]; branch
       const sale = await addSale({
         branchId,
         customerId: null,
-        items: [{ productId, qty: 1, price: Number(price), note: note.trim() }],
+        items: [productId === 'other' ? { serviceName: other.trim(), qty: 1, price: Number(price), note: note.trim() } : { productId, qty: 1, price: Number(price), note: note.trim() }],
         discount: 0,
         paymentMethod: method,
         reference: method === 'cash' ? '' : reference.trim(),
         status: 'completed',
       })
+      if (productId === 'other') void useData.getState().refresh('products')
       toast.success(t('workshop.recorded', { receipt: sale.receiptNo }))
       onClose()
     } catch (err) {
@@ -217,8 +185,14 @@ function JobModal({ services, branchId, onClose }: { services: Product[]; branch
                 {p.name}
               </option>
             ))}
+            <option value="other">{t('workshop.other')}</option>
           </Select>
         </Field>
+        {productId === 'other' && (
+          <Field label={t('workshop.otherName')} required error={errors.other}>
+            <Input value={other} onChange={(e) => setOther(e.target.value)} maxLength={160} placeholder={t('workshop.otherPh')} autoFocus />
+          </Field>
+        )}
         <Field label={t('workshop.price')} required error={errors.price}>
           <AmountInput value={price} onValueChange={setPrice} placeholder="0" suffix="TZS" invalid={!!errors.price} className="tabular" />
         </Field>

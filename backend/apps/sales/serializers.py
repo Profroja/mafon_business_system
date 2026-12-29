@@ -30,7 +30,9 @@ class CustomerSerializer(serializers.ModelSerializer):
 
 
 class SaleLineSerializer(serializers.Serializer):
-    product_id = serializers.PrimaryKeyRelatedField(source='product', queryset=Product.objects.all())
+    product_id = serializers.PrimaryKeyRelatedField(source='product', queryset=Product.objects.all(), required=False)
+    # workshop: a kind of job not in the list yet; it is added as a service and offered next time
+    service_name = serializers.CharField(max_length=160, required=False, allow_blank=True, write_only=True)
     qty = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=Decimal('0.01'), required=False)
     price = serializers.IntegerField(min_value=1)
     width = serializers.DecimalField(max_digits=8, decimal_places=2, min_value=Decimal('0.01'), required=False, allow_null=True)
@@ -38,6 +40,13 @@ class SaleLineSerializer(serializers.Serializer):
     note = serializers.CharField(max_length=200, required=False, allow_blank=True, default='')
 
     def validate(self, attrs):
+        name = ' '.join(attrs.pop('service_name', '').split())
+        if not attrs.get('product'):
+            if not name:
+                raise serializers.ValidationError({'product_id': 'Choose the product.'})
+            attrs['product'] = workshop_service(name)
+        if attrs['product'].is_service and not attrs.get('qty'):
+            attrs['qty'] = Decimal(1)
         attrs['note'] = attrs.get('note', '').strip() if attrs['product'].is_service else ''
         if attrs['product'].unit.by_area:
             # sold by measurement: the quantity is the area, width x length in metres
@@ -49,6 +58,19 @@ class SaleLineSerializer(serializers.Serializer):
             if not attrs.get('qty'):
                 raise serializers.ValidationError({'qty': 'Enter the quantity.'})
         return attrs
+
+
+def workshop_service(name: str) -> Product:
+    """The service with this name, made on first use (category Huduma, unit Kazi)."""
+    from apps.inventory.serializers import next_product_code
+    from apps.org.models import Category, Unit
+
+    found = Product.objects.filter(is_service=True, name__iexact=name).first()
+    if found:
+        return found
+    cat = Category.objects.filter(name_sw='Huduma').first() or Category.objects.create(name_sw='Huduma', name_en='Services', icon='wrench')
+    unit = Unit.objects.filter(name_sw='Kazi').first() or Unit.objects.create(name_sw='Kazi', name_en='Job')
+    return Product.objects.create(sku=next_product_code(), name=name, category=cat, unit=unit, is_service=True)
 
 
 SPLIT_METHODS = ['cash', 'mpesa', 'tigopesa', 'airtel', 'bank']

@@ -71,7 +71,7 @@ type CollectionKey = keyof typeof collections
 export interface NewSale {
   branchId: string
   customerId: string | null
-  items: { productId: string; qty: number; price: number; width?: number; length?: number; note?: string }[]
+  items: { productId?: string; serviceName?: string; qty: number; price: number; width?: number; length?: number; note?: string }[]
   discount: number
   paymentMethod: PaymentMethod
   reference: string

@@ -866,6 +866,9 @@ const en: Dict = {
     typeBranch: 'Regular Branch',
   },
   workshop: {
+    other: 'Other (type it)',
+    otherName: 'What service is it?',
+    otherPh: 'e.g. Cutting sheets',
     title: 'Workshop',
     subtitle: 'Workshop jobs without a fixed price; the price is agreed for each job',
     record: 'Record Job',
