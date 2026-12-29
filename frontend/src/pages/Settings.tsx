@@ -45,6 +45,7 @@ export default function Settings() {
   const categories = useData((s) => s.categories)
   const products = useData((s) => s.products)
   const addUnit = useData((s) => s.addUnit)
+  const updateUnit = useData((s) => s.updateUnit)
   const removeUnit = useData((s) => s.removeUnit)
   const addCategory = useData((s) => s.addCategory)
   const removeCategory = useData((s) => s.removeCategory)
@@ -186,6 +187,15 @@ export default function Settings() {
                       <span className="flex-1 text-sm font-medium text-slate-800">
                         {u.name.sw} <span className="font-normal text-slate-400">/ {u.name.en}</span>
                       </span>
+                      <label className="flex cursor-pointer items-center gap-1.5 text-xs text-slate-600" title={t('settings.byAreaHint')}>
+                        <input
+                          type="checkbox"
+                          className="size-4 cursor-pointer accent-navy-700"
+                          checked={!!u.byArea}
+                          onChange={(e) => run(() => updateUnit(u.id, { byArea: e.target.checked }), t('settings.saved'))}
+                        />
+                        {t('settings.byArea')}
+                      </label>
                       <span className="text-xs text-slate-500">{t('settings.productsCount', { n: used })}</span>
                       <button
                         disabled={used > 0}

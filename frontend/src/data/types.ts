@@ -62,6 +62,8 @@ export interface Category {
 export interface Unit {
   id: string
   name: Localized
+  /** sold by measurement: width x length in metres, stock and price per m2 */
+  byArea?: boolean
 }
 
 export interface Product {
@@ -145,6 +147,9 @@ export interface LineItem {
   productId: string
   qty: number
   price: number
+  /** sold by measurement: metres; qty = width x length (m2) */
+  width?: number | null
+  length?: number | null
 }
 
 export interface Sale {

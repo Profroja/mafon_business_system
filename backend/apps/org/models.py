@@ -48,6 +48,8 @@ class Category(BaseModel):
 class Unit(BaseModel):
     name_sw = models.CharField(max_length=40)
     name_en = models.CharField(max_length=40)
+    # sold by measurement: the seller enters width x length (metres); quantity = area in m2, price is per m2
+    by_area = models.BooleanField(default=False)
 
     class Meta:
         ordering = ['name_sw']

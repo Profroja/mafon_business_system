@@ -10,7 +10,7 @@ import { useData } from '@/store/data'
 import { can, useCurrentUser, useScopeBranch } from '@/store/session'
 import { completed, inRange, pct, periodRange, previousRange, sumSales } from '@/lib/analytics'
 import type { Sale } from '@/data/types'
-import { cn, fmtDate, fmtTime, num, saleParts, tzs } from '@/lib/utils'
+import { cn, fmtDate, fmtTime, num, saleParts, tzs, qtyText } from '@/lib/utils'
 
 /** Sales staff: four summary cards and a table of today's sales. Nothing else. */
 export default function SalesDashboard() {
@@ -66,7 +66,7 @@ export default function SalesDashboard() {
     }
   }, [mine, today])
 
-  const itemsText = (s: Sale) => s.items.map((i) => `${num(i.qty)} × ${L.product(i.productId)?.name ?? ''}`).join(', ')
+  const itemsText = (s: Sale) => s.items.map((i) => `${qtyText(i)} × ${L.product(i.productId)?.name ?? ''}`).join(', ')
   const firstName = user.name.split(' ')[0]
   const branchName = scope ? L.branch(scope)?.name : t('common.allBranches')
 

@@ -55,7 +55,7 @@ class CategorySerializer(LocalizedNameMixin, serializers.ModelSerializer):
 class UnitSerializer(LocalizedNameMixin, serializers.ModelSerializer):
     class Meta:
         model = Unit
-        fields = ['id', 'name']
+        fields = ['id', 'name', 'by_area']
 
     def validate_name(self, value):
         value = super().validate_name(value)

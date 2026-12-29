@@ -31,8 +31,22 @@ class CustomerSerializer(serializers.ModelSerializer):
 
 class SaleLineSerializer(serializers.Serializer):
     product_id = serializers.PrimaryKeyRelatedField(source='product', queryset=Product.objects.all())
-    qty = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=Decimal('0.01'))
+    qty = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=Decimal('0.01'), required=False)
     price = serializers.IntegerField(min_value=1)
+    width = serializers.DecimalField(max_digits=8, decimal_places=2, min_value=Decimal('0.01'), required=False, allow_null=True)
+    length = serializers.DecimalField(max_digits=8, decimal_places=2, min_value=Decimal('0.01'), required=False, allow_null=True)
+
+    def validate(self, attrs):
+        if attrs['product'].unit.by_area:
+            # sold by measurement: the quantity is the area, width x length in metres
+            if not attrs.get('width') or not attrs.get('length'):
+                raise BusinessError('Enter the width and length.', code='size_required')
+            attrs['qty'] = (attrs['width'] * attrs['length']).quantize(Decimal('0.01'))
+        else:
+            attrs['width'] = attrs['length'] = None
+            if not attrs.get('qty'):
+                raise serializers.ValidationError({'qty': 'Enter the quantity.'})
+        return attrs
 
 
 SPLIT_METHODS = ['cash', 'mpesa', 'tigopesa', 'airtel', 'bank']
@@ -87,7 +101,7 @@ class SaleSerializer(serializers.ModelSerializer):
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
-        data['items'] = [{'product_id': str(i.product_id), 'qty': float(i.qty), 'price': i.price} for i in instance.items.all()]
+        data['items'] = [{'product_id': str(i.product_id), 'qty': float(i.qty), 'price': i.price, 'width': None if i.width is None else float(i.width), 'length': None if i.length is None else float(i.length)} for i in instance.items.all()]
         data['status'] = instance.status
         if instance.payment_method == Sale.Payment.CREDIT:
             data['paid'] = debt_paid(instance)
@@ -159,7 +173,7 @@ class SaleSerializer(serializers.ModelSerializer):
                 **validated_data,
             )
             for it in items:
-                SaleItem.objects.create(sale=sale, product=it['product'], qty=it['qty'], price=it['price'], cost=it['product'].buy_price)
+                SaleItem.objects.create(sale=sale, product=it['product'], qty=it['qty'], price=it['price'], cost=it['product'].buy_price, width=it.get('width'), length=it.get('length'))
                 if sale.status == Sale.Status.COMPLETED:
                     apply_stock(product=it['product'], branch=branch, change=-it['qty'], reason=StockMovement.Reason.SALE, ref=sale.receipt_no, user=user)
         return sale
@@ -309,7 +323,7 @@ def delete_debt_payment(p: DebtPayment, reason, user):
 
 def sale_snapshot(sale: Sale) -> dict:
     return {
-        'items': [{'product_id': str(i.product_id), 'qty': float(i.qty), 'price': i.price} for i in sale.items.all()],
+        'items': [{'product_id': str(i.product_id), 'qty': float(i.qty), 'price': i.price, 'width': None if i.width is None else float(i.width), 'length': None if i.length is None else float(i.length)} for i in sale.items.all()],
         'discount': sale.discount,
         'subtotal': sale.subtotal,
         'total': sale.total,
@@ -375,7 +389,7 @@ def edit_sale(sale: Sale, data: dict, user) -> Sale:
         sale.items.all().delete()
         for it in data['items']:
             p = it['product']
-            SaleItem.objects.create(sale=sale, product=p, qty=it['qty'], price=it['price'], cost=costs.get(p.pk, p.buy_price))
+            SaleItem.objects.create(sale=sale, product=p, qty=it['qty'], price=it['price'], cost=costs.get(p.pk, p.buy_price), width=it.get('width'), length=it.get('length'))
         sale.subtotal, sale.discount, sale.total = subtotal, discount, subtotal - discount
         if (sale.payment_method == Sale.Payment.CREDIT) != (data['payment_method'] == Sale.Payment.CREDIT):
             raise BusinessError('A credit sale stays a credit sale; a paid sale cannot become credit.', code='credit_locked')

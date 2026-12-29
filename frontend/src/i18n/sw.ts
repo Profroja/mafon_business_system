@@ -535,6 +535,9 @@ const sw = {
     preview: 'Muonekano',
   },
   sales: {
+    width: 'Upana',
+    length: 'Urefu',
+    sizeRequired: 'Andika upana na urefu.',
     mainNoSellTitle: 'Stoo Kuu haiuzi',
     mainNoSellText: 'Bidhaa za Stoo Kuu zinauzwa baada ya kuhamishiwa tawi. Omba uhamisho kutoka Stoo Kuu kwenda tawi lako.',
     attachment: 'Picha ya Risiti',
@@ -1104,6 +1107,8 @@ const sw = {
     expenseNotes: 'Maelezo ya Matumizi',
   },
   settings: {
+    byArea: 'Inauzwa kwa vipimo (upana × urefu)',
+    byAreaHint: 'Bidhaa za kipimo hiki zinauzwa kwa upana × urefu (mita). Stoo na bei ni kwa mita za mraba (m²).',
     transferSignatures: 'Sahihi kwenye uhamisho',
     transferSignaturesHint: 'Meneja anaidhinisha kwa sahihi, stoo inatoa mzigo kwa jina la anayebeba na sahihi, na tawi linapokea kwa sahihi.',
     title: 'Mipangilio',
@@ -1517,6 +1522,7 @@ const sw = {
     debtSplit: 'Taslimu {{cash}} · Benki {{bank}} · Lipa {{lipa}}',
   },
   errors: {
+    size_required: 'Andika upana na urefu wa bidhaa inayouzwa kwa vipimo.',
     signature_required: 'Weka sahihi kwanza.',
     carrier_required: 'Andika jina la anayechukua mzigo.',
     release_too_many: 'Huwezi kutoa zaidi ya kilichoidhinishwa.',

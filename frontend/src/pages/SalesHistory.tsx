@@ -18,7 +18,7 @@ import { useData } from '@/store/data'
 import { abilities, useCurrentUser, useScopeBranch } from '@/store/session'
 import { inRange } from '@/lib/analytics'
 import type { PaymentMethod, Sale } from '@/data/types'
-import { fmtDate, fmtDateTime, fmtTime, isoDay, num, saleParts, tzs, tzsCompact } from '@/lib/utils'
+import { fmtDate, fmtDateTime, fmtTime, isoDay, num, saleParts, tzs, tzsCompact, qtyText } from '@/lib/utils'
 import { ExportMenu } from '@/components/ExportMenu'
 import { productsSoldTable } from '@/lib/moneyReports'
 import type { ReportDoc } from '@/lib/report'
@@ -68,7 +68,7 @@ export default function SalesHistory() {
   const done = filtered.filter((x) => x.status === 'completed')
   const total = done.reduce((a, x) => a + x.total, 0)
 
-  const itemsText = (s: Sale) => s.items.map((i) => `${num(i.qty)} × ${L.product(i.productId)?.name ?? ''}`).join(', ')
+  const itemsText = (s: Sale) => s.items.map((i) => `${qtyText(i)} × ${L.product(i.productId)?.name ?? ''}`).join(', ')
 
   const columns: Column<Sale>[] = [
     {

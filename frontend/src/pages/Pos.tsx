@@ -39,7 +39,8 @@ export default function Pos() {
   const blocked = !mainSells && allBranches.find((b) => b.id === branchId)?.type === 'main'
   const [q, setQ] = useState('')
   const [cat, setCat] = useState('all')
-  const [cart, setCart] = useState<{ productId: string; qty: number; price: number }[]>([])
+  // key: one line per product, except sold-by-measurement products, where each size is its own line
+  const [cart, setCart] = useState<{ key: string; productId: string; qty: number; price: number; width?: string; length?: string }[]>([])
   const [discount, setDiscount] = useState('')
   const [method, setMethod] = useState<PaymentMethod>('cash')
   const [reference, setReference] = useState('')
@@ -75,8 +76,25 @@ export default function Pos() {
   const discError = disc > subtotal && subtotal > 0
   const total = Math.max(0, subtotal - disc)
 
+  const units = useData((s) => s.units)
+  const byArea = (productId: string) => !!units.find((u) => u.id === products.find((p) => p.id === productId)?.unitId)?.byArea
+  const area = (w?: string, l?: string) => Math.round((Number(w) || 0) * (Number(l) || 0) * 100) / 100
+  const setSize = (key: string, patch: { width?: string; length?: string }) =>
+    setCart((c) => c.map((x) => (x.key === key ? { ...x, ...patch, qty: area(patch.width ?? x.width, patch.length ?? x.length) } : x)))
+  // sold by measurement: the m2 asked for, all sizes together, must be in stock
+  const areaOver = (productId: string) => cart.filter((x) => x.productId === productId).reduce((a, x) => a + x.qty, 0) > qtyOf(productId) + 1e-9
+  const sizeMissing = cart.some((x) => byArea(x.productId) && !(x.qty > 0))
+  const sizeOver = cart.some((x) => byArea(x.productId) && areaOver(x.productId))
+
   const add = (productId: string) => {
     const avail = qtyOf(productId)
+    if (byArea(productId)) {
+      // a new line for every size; the seller types width and length
+      const p = products.find((x) => x.id === productId)!
+      setCart((c) => [...c, { key: `${productId}-${Date.now()}`, productId, qty: 0, price: priceAt(p, branchId), width: '', length: '' }])
+      setCartOpen(true)
+      return
+    }
     setCart((c) => {
       const cur = c.find((x) => x.productId === productId)
       // one more, or what is left when less than one remains (half a bag, a part of a roll...)
@@ -89,7 +107,7 @@ export default function Pos() {
         products.find((p) => p.id === productId)!,
         branchId,
       )
-      return cur ? c.map((x) => (x.productId === productId ? { ...x, qty: Math.round((x.qty + step) * 100) / 100 } : x)) : [...c, { productId, qty: step, price }]
+      return cur ? c.map((x) => (x.productId === productId ? { ...x, qty: Math.round((x.qty + step) * 100) / 100 } : x)) : [...c, { key: productId, productId, qty: step, price }]
     })
   }
   const setQty = (productId: string, qty: number) => {
@@ -98,8 +116,8 @@ export default function Pos() {
     const next = Math.round(Math.min(avail, qty) * 100) / 100
     if (next > 0) setCart((c) => c.map((x) => (x.productId === productId ? { ...x, qty: next } : x)))
   }
-  const remove = (productId: string) => setCart((c) => c.filter((x) => x.productId !== productId))
-  const setPrice = (productId: string, price: number) => setCart((c) => c.map((x) => (x.productId === productId ? { ...x, price } : x)))
+  const remove = (key: string) => setCart((c) => c.filter((x) => x.key !== key))
+  const setPrice = (key: string, price: number) => setCart((c) => c.map((x) => (x.key === key ? { ...x, price } : x)))
 
   const reset = () => {
     setCart([])
@@ -118,7 +136,9 @@ export default function Pos() {
     const sale = await addSale({
       customerId: customerId || null,
       branchId,
-      items: lines.map((l) => ({ productId: l.productId, qty: l.qty, price: l.price })),
+      items: lines.map((l) =>
+        byArea(l.productId) ? { productId: l.productId, qty: l.qty, price: l.price, width: Number(l.width), length: Number(l.length) } : { productId: l.productId, qty: l.qty, price: l.price },
+      ),
       discount: disc,
       paymentMethod: method,
       reference: method === 'cash' || method === 'credit' || method === 'split' ? '' : reference,
@@ -295,14 +315,22 @@ export default function Pos() {
             <Button variant="secondary" onClick={() => setCartOpen(false)}>
               {t('sales.addMore')}
             </Button>
-            <Button variant="secondary" icon={FileText} disabled={!lines.length || saving} loading={saving} onClick={saveDraft}>
+            <Button variant="secondary" icon={FileText} disabled={!lines.length || sizeMissing || sizeOver || saving} loading={saving} onClick={saveDraft}>
               {t('sales.saveDraft')}
             </Button>
             <Button
               variant="success"
               size="lg"
               icon={CheckCircle2}
-              disabled={!lines.length || discError || lines.some((l) => !l.price) || (method === 'credit' && (!customerId || !dueDate)) || (method === 'split' && !splitOk(split, total))}
+              disabled={
+                !lines.length ||
+                sizeMissing ||
+                sizeOver ||
+                discError ||
+                lines.some((l) => !l.price) ||
+                (method === 'credit' && (!customerId || !dueDate)) ||
+                (method === 'split' && !splitOk(split, total))
+              }
               onClick={() => setConfirm(true)}
             >
               {t('sales.complete')} · {tzs(total)}
@@ -342,12 +370,12 @@ export default function Pos() {
               ) : (
                 <ul className="divide-y divide-slate-100">
                   {lines.map((l) => (
-                    <li key={l.productId} className="flex gap-3 px-5 py-3">
+                    <li key={l.key} className="flex gap-3 px-5 py-3">
                       <ProductThumb product={l.p} size="sm" />
                       <div className="min-w-0 flex-1">
                         <div className="flex items-start justify-between gap-2">
                           <p className="text-[13px] leading-snug font-medium text-slate-800">{l.p.name}</p>
-                          <button onClick={() => remove(l.productId)} className="cursor-pointer text-slate-300 hover:text-red-600" aria-label={t('common.delete')}>
+                          <button onClick={() => remove(l.key)} className="cursor-pointer text-slate-300 hover:text-red-600" aria-label={t('common.delete')}>
                             <X className="size-4" />
                           </button>
                         </div>
@@ -355,7 +383,7 @@ export default function Pos() {
                           <span>TZS</span>
                           <input
                             value={l.price ? l.price.toLocaleString('en-US') : ''}
-                            onChange={(e) => setPrice(l.productId, Number(e.target.value.replace(/\D/g, '')) || 0)}
+                            onChange={(e) => setPrice(l.key, Number(e.target.value.replace(/\D/g, '')) || 0)}
                             title={t('sales.editPrice')}
                             className={cn(
                               'tabular h-6 w-24 rounded-md border border-transparent bg-slate-50 px-1.5 text-xs font-medium text-slate-700 outline-none hover:border-slate-200 focus:border-navy-400 focus:bg-white',
@@ -364,21 +392,38 @@ export default function Pos() {
                           />
                           <span>/ {loc(L.unit(l.p.unitId)?.name).toLowerCase()}</span>
                         </div>
-                        <div className="mt-2 flex items-center justify-between">
-                          <div className="flex items-center rounded-lg border border-slate-200">
-                            <button
-                              onClick={() => (l.qty <= 1 ? remove(l.productId) : setQty(l.productId, l.qty - 1))}
-                              className="grid size-7 cursor-pointer place-items-center text-slate-500 hover:text-slate-900"
-                            >
-                              {l.qty <= 1 ? <Trash2 className="size-3.5" /> : <Minus className="size-3.5" />}
-                            </button>
-                            <QtyInput value={l.qty} max={qtyOf(l.productId)} onCommit={(n) => setQty(l.productId, n)} />
-                            <button onClick={() => setQty(l.productId, l.qty + 1)} className="grid size-7 cursor-pointer place-items-center text-slate-500 hover:text-slate-900">
-                              <Plus className="size-3.5" />
-                            </button>
+                        {byArea(l.productId) ? (
+                          <div className="mt-2">
+                            <div className="flex items-center gap-1.5 text-xs text-slate-500">
+                              <SizeInput label={t('sales.width')} value={l.width ?? ''} onChange={(v) => setSize(l.key, { width: v })} />
+                              <span>×</span>
+                              <SizeInput label={t('sales.length')} value={l.length ?? ''} onChange={(v) => setSize(l.key, { length: v })} />
+                              <span>m</span>
+                            </div>
+                            <div className="mt-1.5 flex items-center justify-between">
+                              <span className={cn('text-xs', areaOver(l.productId) ? 'font-semibold text-red-600' : 'text-slate-500')}>
+                                = {num(l.qty)} m²{areaOver(l.productId) && ` · ${t('sales.stockLimit', { n: qtyOf(l.productId) })}`}
+                              </span>
+                              <span className="tabular text-[13.5px] font-semibold text-slate-900">{tzs(Math.round(l.qty * l.price))}</span>
+                            </div>
                           </div>
-                          <span className="tabular text-[13.5px] font-semibold text-slate-900">{tzs(l.qty * l.price)}</span>
-                        </div>
+                        ) : (
+                          <div className="mt-2 flex items-center justify-between">
+                            <div className="flex items-center rounded-lg border border-slate-200">
+                              <button
+                                onClick={() => (l.qty <= 1 ? remove(l.productId) : setQty(l.productId, l.qty - 1))}
+                                className="grid size-7 cursor-pointer place-items-center text-slate-500 hover:text-slate-900"
+                              >
+                                {l.qty <= 1 ? <Trash2 className="size-3.5" /> : <Minus className="size-3.5" />}
+                              </button>
+                              <QtyInput value={l.qty} max={qtyOf(l.productId)} onCommit={(n) => setQty(l.productId, n)} />
+                              <button onClick={() => setQty(l.productId, l.qty + 1)} className="grid size-7 cursor-pointer place-items-center text-slate-500 hover:text-slate-900">
+                                <Plus className="size-3.5" />
+                              </button>
+                            </div>
+                            <span className="tabular text-[13.5px] font-semibold text-slate-900">{tzs(l.qty * l.price)}</span>
+                          </div>
+                        )}
                       </div>
                     </li>
                   ))}
@@ -548,11 +593,11 @@ export function ReceiptView({ sale }: { sale: Sale }) {
         <div className="my-3 border-t border-dashed border-slate-300" />
         <ul className="space-y-2">
           {sale.items.map((i) => (
-            <li key={i.productId} className="flex justify-between gap-3">
+            <li key={`${i.productId}-${i.width}-${i.length}`} className="flex justify-between gap-3">
               <span className="text-slate-700">
                 {L.product(i.productId)?.name}
                 <span className="block text-[11.5px] text-slate-400">
-                  {num(i.qty)} × {tzs(i.price)}
+                  {i.width ? `${num(i.width)} × ${num(i.length ?? 0)} m = ${num(i.qty)} m²` : num(i.qty)} × {tzs(i.price)}
                 </span>
               </span>
               <span className="tabular font-medium text-slate-900">{tzs(i.qty * i.price)}</span>
@@ -659,3 +704,28 @@ function NewCustomerModal({ open, onClose, onSave }: { open: boolean; onClose: (
  * Quantity box the seller can type into freely (e.g. clear it and type 25, or 2.5 for kilo/metre).
  * The cart updates while typing when the number is valid; leaving the box empty or 0 puts the old value back.
  */
+
+/** Width or length in metres for products sold by measurement */
+function SizeInput({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
+  return (
+    <input
+      inputMode="decimal"
+      value={value}
+      placeholder={label}
+      aria-label={label}
+      onChange={(e) =>
+        onChange(
+          e.target.value
+            .replace(',', '.')
+            .replace(/[^\d.]/g, '')
+            .replace(/(\..*)\./g, '$1')
+            .replace(/^(\d*\.\d{0,2}).*$/, '$1'),
+        )
+      }
+      className={cn(
+        'tabular h-8 w-20 rounded-md border px-2 text-center text-[13px] font-semibold text-slate-800 outline-none focus:border-navy-400',
+        value ? 'border-slate-200' : 'border-amber-300 bg-amber-50',
+      )}
+    />
+  )
+}

@@ -20,7 +20,7 @@ import { errorMessage, toastError } from '@/lib/errors'
 import { inRange } from '@/lib/analytics'
 import type { ReportDoc } from '@/lib/report'
 import type { DebtPayment, Sale } from '@/data/types'
-import { cn, fmtDate, fmtDateTime, isoDay, num, tzs } from '@/lib/utils'
+import { cn, fmtDate, fmtDateTime, isoDay, num, tzs, qtyText } from '@/lib/utils'
 
 type DebtState = 'waitAcc' | 'waitGm' | 'rejected' | 'unpaid' | 'partly' | 'paid' | 'overdue'
 const TINT: Record<DebtState, string> = {
@@ -643,7 +643,7 @@ function DebtView({ row, onClose }: { row: Row; onClose: () => void }) {
         </dl>
         <dl className="rounded-xl border border-line p-4 text-sm">
           {s.items.map((it, i) => (
-            <div key={`${it.productId}-${i}`}>{line(`${L.product(it.productId)?.name ?? ''} × ${num(it.qty)}`, num(it.qty * it.price))}</div>
+            <div key={`${it.productId}-${i}`}>{line(`${L.product(it.productId)?.name ?? ''} × ${qtyText(it)}`, num(it.qty * it.price))}</div>
           ))}
           <div className="mt-2 border-t border-line pt-2">
             {line(t('debts.total'), tzs(s.total))}

@@ -14,7 +14,7 @@ import { SplitPayInput, fromSplits, splitOk, toSplits, type SplitRow } from '@/c
 import type { PaymentMethod, Sale } from '@/data/types'
 
 const METHODS: PaymentMethod[] = ['cash', 'mpesa', 'tigopesa', 'airtel', 'bank', 'split']
-type Line = { productId: string; qty: string; price: string }
+type Line = { productId: string; qty: string; price: string; width?: string; length?: string }
 
 /** General Manager / Supervisor: change a recorded sale (goods returned, wrong price...). A reason is required. */
 export function EditSaleModal({ sale, onClose }: { sale: Sale; onClose: () => void }) {
@@ -26,7 +26,9 @@ export function EditSaleModal({ sale, onClose }: { sale: Sale; onClose: () => vo
   const closings = useData((s) => s.closings)
   const editSale = useData((s) => s.editSale)
 
-  const [lines, setLines] = useState<Line[]>(sale.items.map((i) => ({ productId: i.productId, qty: String(i.qty), price: String(i.price) })))
+  const [lines, setLines] = useState<Line[]>(
+    sale.items.map((i) => ({ productId: i.productId, qty: String(i.qty), price: String(i.price), ...(i.width ? { width: String(i.width), length: String(i.length ?? '') } : {}) })),
+  )
   const [discount, setDiscount] = useState(String(sale.discount || ''))
   const [method, setMethod] = useState<PaymentMethod>(sale.paymentMethod)
   const [reference, setReference] = useState(sale.reference)
@@ -47,7 +49,17 @@ export function EditSaleModal({ sale, onClose }: { sale: Sale; onClose: () => vo
   const total = Math.max(0, subtotal - disc)
   const dayClosed = closings.some((c) => c.branchId === sale.branchId && c.day === isoDay(new Date(sale.date)))
 
-  const set = (i: number, patch: Partial<Line>) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)))
+  const units = useData((s) => s.units)
+  const byArea = (pid: string) => !!units.find((u) => u.id === L.product(pid)?.unitId)?.byArea
+  // sold by measurement: the quantity is width x length (m2)
+  const set = (i: number, patch: Partial<Line>) =>
+    setLines((ls) =>
+      ls.map((l, j) => {
+        if (j !== i) return l
+        const n = { ...l, ...patch }
+        return byArea(n.productId) && (patch.width !== undefined || patch.length !== undefined) ? { ...n, qty: String(Math.round((Number(n.width) || 0) * (Number(n.length) || 0) * 100) / 100) } : n
+      }),
+    )
 
   const save = async () => {
     const e: Record<string, string> = {}
@@ -64,6 +76,7 @@ export function EditSaleModal({ sale, onClose }: { sale: Sale; onClose: () => vo
     if (Object.keys(e).length) return
     const unchanged =
       JSON.stringify(lines.map((l) => [l.productId, Number(l.qty), Number(l.price)])) === JSON.stringify(sale.items.map((i) => [i.productId, i.qty, i.price])) &&
+      JSON.stringify(lines.map((l) => [Number(l.width || 0), Number(l.length || 0)])) === JSON.stringify(sale.items.map((i) => [i.width ?? 0, i.length ?? 0])) &&
       disc === sale.discount &&
       method === sale.paymentMethod &&
       (method !== 'split' || JSON.stringify(toSplits(split)) === JSON.stringify(sale.splits ?? [])) &&
@@ -73,7 +86,7 @@ export function EditSaleModal({ sale, onClose }: { sale: Sale; onClose: () => vo
     setBusy(true)
     try {
       await editSale(sale.id, {
-        items: lines.map((l) => ({ productId: l.productId, qty: Number(l.qty), price: Number(l.price) })),
+        items: lines.map((l) => ({ productId: l.productId, qty: Number(l.qty), price: Number(l.price), ...(byArea(l.productId) ? { width: Number(l.width), length: Number(l.length) } : {}) })),
         discount: disc,
         paymentMethod: method,
         reference: method === 'cash' || method === 'split' ? '' : reference.trim(),
@@ -128,7 +141,7 @@ export function EditSaleModal({ sale, onClose }: { sale: Sale; onClose: () => vo
             {lines.map((l, i) => {
               const p = L.product(l.productId)
               return (
-                <tr key={l.productId} className="align-top">
+                <tr key={`${l.productId}-${i}`} className="align-top">
                   <td className="px-3 py-2.5">
                     <p className="font-medium text-slate-900">{p?.name ?? '—'}</p>
                     <p className="text-xs text-slate-400">
@@ -136,7 +149,32 @@ export function EditSaleModal({ sale, onClose }: { sale: Sale; onClose: () => vo
                     </p>
                   </td>
                   <td className="px-2 py-2">
-                    <AmountInput decimals value={l.qty} onValueChange={(v) => set(i, { qty: v })} invalid={!!errors[`q${i}`]} className="tabular h-9 text-right" />
+                    {byArea(l.productId) ? (
+                      <div>
+                        <div className="flex items-center gap-1">
+                          <AmountInput
+                            decimals
+                            value={l.width ?? ''}
+                            onValueChange={(v) => set(i, { width: v })}
+                            placeholder={t('sales.width')}
+                            invalid={!!errors[`q${i}`]}
+                            className="tabular h-9 text-right"
+                          />
+                          <span className="text-slate-400">×</span>
+                          <AmountInput
+                            decimals
+                            value={l.length ?? ''}
+                            onValueChange={(v) => set(i, { length: v })}
+                            placeholder={t('sales.length')}
+                            invalid={!!errors[`q${i}`]}
+                            className="tabular h-9 text-right"
+                          />
+                        </div>
+                        <p className="mt-1 text-right text-[11px] text-slate-500">= {num(Number(l.qty) || 0)} m²</p>
+                      </div>
+                    ) : (
+                      <AmountInput decimals value={l.qty} onValueChange={(v) => set(i, { qty: v })} invalid={!!errors[`q${i}`]} className="tabular h-9 text-right" />
+                    )}
                     {errors[`q${i}`] && <p className="mt-1 text-right text-[11px] text-red-600">{errors[`q${i}`]}</p>}
                   </td>
                   <td className="px-2 py-2">
@@ -162,7 +200,13 @@ export function EditSaleModal({ sale, onClose }: { sale: Sale; onClose: () => vo
             value=""
             onChange={(e) => {
               const p = products.find((x) => x.id === e.target.value)
-              if (p) setLines((ls) => [...ls, { productId: p.id, qty: '1', price: String(priceAt(p, sale.branchId)) }])
+              if (p)
+                setLines((ls) => [
+                  ...ls,
+                  byArea(p.id)
+                    ? { productId: p.id, qty: '0', price: String(priceAt(p, sale.branchId)), width: '', length: '' }
+                    : { productId: p.id, qty: '1', price: String(priceAt(p, sale.branchId)) },
+                ])
             }}
             className="h-9 sm:max-w-sm"
           >

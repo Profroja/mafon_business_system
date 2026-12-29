@@ -923,6 +923,23 @@ class TesterFeedbackTests(Base):
         self.assertEqual((r.status_code, r.json()['status']), (200, 'received'))
         self.assertEqual([bool(h['signature']) for h in r.json()['history']], [False, True, True, True])
 
+    def test_sell_by_area(self):
+        from apps.inventory.models import Product, StockLevel
+        from apps.org.models import Unit
+
+        m2 = Unit.objects.create(name_sw='Mita za mraba', name_en='Square metres', by_area=True)
+        sh = Product.objects.create(sku='SH-1', name='Shutter', category=self.cat, unit=m2, buy_price=2000, sell_price=3500)
+        StockLevel.objects.create(product=sh, branch=self.b1, qty=500)
+        s1 = self.client_for(self.sales1)
+        body = lambda line: {'items': [line], 'paymentMethod': 'cash', 'status': 'completed'}
+        r = s1.post('/api/sales', body({'productId': str(sh.pk), 'qty': 3, 'price': 3500}), format='json')
+        self.assertEqual(r.json()['code'], 'size_required')
+        r = s1.post('/api/sales', body({'productId': str(sh.pk), 'width': 2.55, 'length': 30, 'price': 3500}), format='json')
+        self.assertEqual(r.status_code, 201, r.content)
+        it = r.json()['items'][0]
+        self.assertEqual((it['qty'], it['width'], it['length'], r.json()['total']), (76.5, 2.55, 30.0, 267750))
+        self.assertEqual(float(StockLevel.objects.get(product=sh, branch=self.b1).qty), 423.5)
+
     def test_expense_batch(self):
         c = self.client_for(self.mgr1)
         base = {'date': timezone.now().isoformat(), 'branchId': str(self.b1.pk), 'payee': ''}

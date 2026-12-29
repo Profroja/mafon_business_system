@@ -18,7 +18,7 @@ import { useReceiptViewer } from '@/components/ReceiptViewer'
 import { moneySummary } from '@/lib/moneyReports'
 import { sumMoney } from '@/lib/money'
 import type { ReportDoc } from '@/lib/report'
-import { cn, fmtDate, fmtDateTime, isoDay, num, saleParts, tzs } from '@/lib/utils'
+import { cn, fmtDate, fmtDateTime, isoDay, num, saleParts, tzs, qtyText } from '@/lib/utils'
 
 // 'quiet': a past day with no sales and no expenses — nothing to close
 type State = 'open' | 'submitted' | 'verified' | 'rejected' | 'resolved' | 'quiet'
@@ -762,7 +762,7 @@ function ReviewModal({
                         {it === s.items[0] && receiptBtn(s.attachmentUrl, `${t('closing.receiptPhoto')} · ${s.receiptNo}`)}
                       </div>
                     </td>
-                    <td className="tabular px-3 py-2 text-right">{num(it.qty)}</td>
+                    <td className="tabular px-3 py-2 text-right">{qtyText(it)}</td>
                     <td className="tabular px-3 py-2 text-right text-slate-600">{num(it.price)}</td>
                     <td className="tabular px-3 py-2 text-right font-medium text-slate-900">{num(it.qty * it.price)}</td>
                   </tr>

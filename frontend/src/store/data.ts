@@ -173,6 +173,7 @@ interface DataState {
   addDebtPayment: (p: { saleId: string; amount: number; method: DebtPayment['method']; date?: string; reference: string; note: string; receiptFile: string | null }) => Promise<DebtPayment>
   removeDebtPayment: (id: string, reason: string) => Promise<void>
   addUnit: (u: Omit<Unit, 'id'>) => Promise<Unit>
+  updateUnit: (id: string, patch: Partial<Unit>) => Promise<void>
   removeUnit: (id: string) => Promise<void>
   updateSettings: (patch: Partial<CompanySettings>) => Promise<void>
 }
@@ -430,6 +431,10 @@ export const useData = create<DataState>((set, getState) => ({
     const full = await post<Unit>('/units', u)
     set((s) => ({ units: upsert(s.units, full) }))
     return full
+  },
+  updateUnit: async (id, p) => {
+    const full = await patch<Unit>(`/units/${id}`, p)
+    set((s) => ({ units: upsert(s.units, full) }))
   },
   removeUnit: async (id) => {
     await del(`/units/${id}`)

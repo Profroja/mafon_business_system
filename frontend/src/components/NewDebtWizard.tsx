@@ -9,12 +9,14 @@ import { useData } from '@/store/data'
 import { useCurrentUser } from '@/store/session'
 import { confirmAlert, toast } from '@/lib/alert'
 import { errorMessage } from '@/lib/errors'
-import { cn, fmtDate, isoDay, num, priceAt, tzs } from '@/lib/utils'
+import { cn, fmtDate, isoDay, num, priceAt, tzs, qtyText } from '@/lib/utils'
 
 interface Line {
   productId: string
   qty: number
   price: number
+  width?: number
+  length?: number
 }
 
 const STEPS = ['products', 'customer', 'deadline'] as const
@@ -65,11 +67,25 @@ export function NewDebtWizard({ onClose }: { onClose: () => void }) {
   const add = (id: string) => {
     const p = products.find((x) => x.id === id)!
     setLines((ls) =>
-      ls.some((l) => l.productId === id) ? ls.map((l) => (l.productId === id ? { ...l, qty: Math.min(qtyOf(id), l.qty + 1) } : l)) : [...ls, { productId: id, qty: 1, price: priceAt(p, branchId) }],
+      ls.some((l) => l.productId === id)
+        ? byArea(id)
+          ? ls
+          : ls.map((l) => (l.productId === id ? { ...l, qty: Math.min(qtyOf(id), l.qty + 1) } : l))
+        : [...ls, byArea(id) ? { productId: id, qty: 0, price: priceAt(p, branchId), width: 0, length: 0 } : { productId: id, qty: 1, price: priceAt(p, branchId) }],
     )
     setError('')
   }
-  const setLine = (id: string, patch: Partial<Line>) => setLines((ls) => ls.map((l) => (l.productId === id ? { ...l, ...patch } : l)))
+  const units = useData((s) => s.units)
+  const byArea = (id: string) => !!units.find((u) => u.id === products.find((p) => p.id === id)?.unitId)?.byArea
+  // sold by measurement: the quantity is width x length (m2)
+  const setLine = (id: string, patch: Partial<Line>) =>
+    setLines((ls) =>
+      ls.map((l) => {
+        if (l.productId !== id) return l
+        const n = { ...l, ...patch }
+        return byArea(id) ? { ...n, qty: Math.round((n.width ?? 0) * (n.length ?? 0) * 100) / 100 } : n
+      }),
+    )
 
   const next = async () => {
     setError('')
@@ -99,7 +115,7 @@ export function NewDebtWizard({ onClose }: { onClose: () => void }) {
       text: t('debts.w.confirmText'),
       rows: [
         [t('debts.customer'), L.customer(customerId)?.name ?? ''],
-        [t('debts.w.items'), lines.map((l) => `${L.product(l.productId)?.name} × ${num(l.qty)}`).join(', ')],
+        [t('debts.w.items'), lines.map((l) => `${L.product(l.productId)?.name} × ${qtyText(l)}`).join(', ')],
         [t('debts.total'), tzs(total)],
         [t('debts.dueDate'), fmtDate(`${dueDate}T12:00:00`)],
         ...(note.trim() ? ([[t('debts.note'), note.trim()]] as [string, string][]) : []),
@@ -214,21 +230,39 @@ export function NewDebtWizard({ onClose }: { onClose: () => void }) {
                     <tr key={l.productId}>
                       <td className="px-3 py-2 font-medium text-slate-900">{L.product(l.productId)?.name}</td>
                       <td className="px-3 py-2">
-                        <div className="flex items-center justify-center gap-1">
-                          <button
-                            type="button"
-                            className="grid size-7 cursor-pointer place-items-center rounded border border-slate-200"
-                            onClick={() => l.qty > 1 && setLine(l.productId, { qty: Math.round((l.qty - 1) * 100) / 100 })}
-                          >
-                            <Minus className="size-3.5" />
-                          </button>
-                          <span className="overflow-hidden rounded border border-slate-200">
-                            <QtyInput value={l.qty} max={Infinity} onCommit={(n) => setLine(l.productId, { qty: n })} />
-                          </span>
-                          <button type="button" className="grid size-7 cursor-pointer place-items-center rounded border border-slate-200" onClick={() => setLine(l.productId, { qty: l.qty + 1 })}>
-                            <Plus className="size-3.5" />
-                          </button>
-                        </div>
+                        {byArea(l.productId) ? (
+                          <div className="text-center">
+                            <div className="flex items-center justify-center gap-1">
+                              <span className="overflow-hidden rounded border border-slate-200">
+                                <QtyInput value={l.width ?? 0} max={Infinity} onCommit={(n) => setLine(l.productId, { width: n })} />
+                              </span>
+                              <span className="text-slate-400">×</span>
+                              <span className="overflow-hidden rounded border border-slate-200">
+                                <QtyInput value={l.length ?? 0} max={Infinity} onCommit={(n) => setLine(l.productId, { length: n })} />
+                              </span>
+                              <span className="text-xs text-slate-500">m</span>
+                            </div>
+                            <p className="mt-1 text-[11px] text-slate-500">
+                              {t('sales.width')} × {t('sales.length')} = {num(l.qty)} m²
+                            </p>
+                          </div>
+                        ) : (
+                          <div className="flex items-center justify-center gap-1">
+                            <button
+                              type="button"
+                              className="grid size-7 cursor-pointer place-items-center rounded border border-slate-200"
+                              onClick={() => l.qty > 1 && setLine(l.productId, { qty: Math.round((l.qty - 1) * 100) / 100 })}
+                            >
+                              <Minus className="size-3.5" />
+                            </button>
+                            <span className="overflow-hidden rounded border border-slate-200">
+                              <QtyInput value={l.qty} max={Infinity} onCommit={(n) => setLine(l.productId, { qty: n })} />
+                            </span>
+                            <button type="button" className="grid size-7 cursor-pointer place-items-center rounded border border-slate-200" onClick={() => setLine(l.productId, { qty: l.qty + 1 })}>
+                              <Plus className="size-3.5" />
+                            </button>
+                          </div>
+                        )}
                       </td>
                       <td className="px-3 py-2">
                         <AmountInput value={String(l.price)} onValueChange={(v) => setLine(l.productId, { price: Number(v) || 0 })} className="tabular ml-auto h-8 w-28 text-right" />
@@ -337,7 +371,7 @@ export function NewDebtWizard({ onClose }: { onClose: () => void }) {
             {lines.map((l) => (
               <div key={l.productId} className="flex justify-between py-0.5">
                 <span className="text-slate-600">
-                  {L.product(l.productId)?.name} × {num(l.qty)}
+                  {L.product(l.productId)?.name} × {qtyText(l)}
                 </span>
                 <span className="tabular text-slate-900">{num(Math.round(l.qty * l.price))}</span>
               </div>

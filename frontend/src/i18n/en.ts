@@ -537,6 +537,9 @@ const en: Dict = {
     preview: 'Preview',
   },
   sales: {
+    width: 'Width',
+    length: 'Length',
+    sizeRequired: 'Enter the width and length.',
     mainNoSellTitle: 'The Main Store does not sell',
     mainNoSellText: 'Main Store goods are sold after they are transferred to a branch. Request a transfer from the Main Store to your branch.',
     attachment: 'Receipt Photo',
@@ -1106,6 +1109,8 @@ const en: Dict = {
     expenseNotes: 'Expense Notes',
   },
   settings: {
+    byArea: 'Sold by measurement (width × length)',
+    byAreaHint: 'Products with this unit are sold by width × length (metres). Stock and price are per square metre (m²).',
     transferSignatures: 'Signatures on transfers',
     transferSignaturesHint: 'The manager approves with a signature, the store releases the goods with the carrier name and a signature, and the branch receives with a signature.',
     title: 'Settings',
@@ -1510,6 +1515,7 @@ const en: Dict = {
     debtSplit: 'Cash {{cash}} · Bank {{bank}} · Lipa {{lipa}}',
   },
   errors: {
+    size_required: 'Enter the width and length of the product sold by measurement.',
     signature_required: 'Sign first.',
     carrier_required: 'Write the name of the person taking the goods.',
     release_too_many: 'You cannot take out more than was approved.',

@@ -31,6 +31,11 @@ export function num(n: number) {
   return n.toLocaleString('en-US', { maximumFractionDigits: 2 })
 }
 
+/** Quantity of a sold line: "2.55 × 30 m (76.5 m²)" when sold by measurement, otherwise the number */
+export function qtyText(i: { qty: number; width?: number | null; length?: number | null }) {
+  return i.width ? `${num(i.width)} × ${num(i.length ?? 0)} m (${num(i.qty)} m²)` : num(i.qty)
+}
+
 export function fmtDate(d: string | Date, opts: Intl.DateTimeFormatOptions = { day: '2-digit', month: 'short', year: 'numeric' }) {
   return new Date(d).toLocaleDateString(locale(), opts)
 }
