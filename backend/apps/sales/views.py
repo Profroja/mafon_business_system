@@ -33,9 +33,15 @@ class StatusSerializer(serializers.Serializer):
 class SaleViewSet(CreateListRetrieve, ScopedViewSet):
     queryset = Sale.objects.prefetch_related('items').all()
     serializer_class = SaleSerializer
-    read_pages = ['sales', 'pos', 'dashboard']
+    read_pages = ['sales', 'pos', 'dashboard', 'workshop']
     write_page = 'pos'
     branch_fields = ['branch']
+
+    def check_permissions(self, request):
+        # workshop jobs are recorded from the Workshop page; the serializer keeps them to services only
+        if self.action == 'create' and request.user.is_authenticated and request.user.role != 'admin' and can_write(request.user, 'workshop'):
+            return
+        super().check_permissions(request)
 
     @action(detail=True, methods=['post'])
     def status(self, request, pk=None):

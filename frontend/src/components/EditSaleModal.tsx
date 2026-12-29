@@ -43,8 +43,9 @@ export function EditSaleModal({ sale, onClose }: { sale: Sale; onClose: () => vo
     (products.find((p) => p.id === pid)?.isService ? Infinity : 0) +
     (stock.find((s) => s.productId === pid && s.branchId === sale.branchId)?.qty ?? 0) +
     sale.items.filter((i) => i.productId === pid).reduce((a, i) => a + i.qty, 0)
+  const workshopSale = sale.items.every((i) => L.product(i.productId)?.isService)
   const addable = useMemo(
-    () => products.filter((p) => !lines.some((l) => l.productId === p.id) && avail(p.id) > 0).sort((a, b) => a.name.localeCompare(b.name)),
+    () => products.filter((p) => !!p.isService === workshopSale && !lines.some((l) => l.productId === p.id) && avail(p.id) > 0).sort((a, b) => a.name.localeCompare(b.name)),
     [products, lines, stock], // eslint-disable-line react-hooks/exhaustive-deps
   )
   const subtotal = lines.reduce((a, l) => a + Math.round(Number(l.qty || 0) * Number(l.price || 0)), 0)

@@ -5,7 +5,7 @@ from django.db import transaction
 from django.utils import timezone
 from rest_framework import serializers
 
-from apps.common.access import can_approve, can_edit_records, company_wide, granted
+from apps.common.access import can_approve, can_write, can_edit_records, company_wide, granted
 from apps.common.editlog import clean_reason, write_log
 from apps.common.errors import BusinessError
 from apps.common.fields import Base64FileField
@@ -121,6 +121,11 @@ class SaleSerializer(serializers.ModelSerializer):
         check_branch(user, branch)
         if branch.type == 'main' and not CompanySettings.get().main_store_sells:
             raise BusinessError('The main store does not sell. Transfer the goods to a branch first.', code='main_store_no_sales')
+        services = [it['product'].is_service for it in attrs['items']]
+        if any(services) and not all(services):
+            raise BusinessError('Record workshop jobs apart from goods.', code='mixed_services')
+        if not (can_write(user, 'workshop') if all(services) else can_write(user, 'pos')) or user.role == 'admin':
+            raise BusinessError('You cannot record this.', code='forbidden', status_code=403)
         attrs['branch'] = branch
         subtotal = sum(round(it['qty'] * it['price']) for it in attrs['items'])
         if attrs.get('discount', 0) > subtotal:

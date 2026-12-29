@@ -14,7 +14,7 @@ import { PaymentLabel, SaleStatusBadge, useLookups } from '@/components/domain'
 import { ReceiptView } from './Pos'
 import { EditSaleModal } from '@/components/EditSaleModal'
 import { EditHistory, EditLogPanel, ReasonDialog } from '@/components/EditLog'
-import { useData } from '@/store/data'
+import { useData, useGoodsSales } from '@/store/data'
 import { abilities, useCurrentUser, useScopeBranch } from '@/store/session'
 import { inRange } from '@/lib/analytics'
 import type { PaymentMethod, Sale } from '@/data/types'
@@ -29,7 +29,7 @@ export default function SalesHistory() {
   const scope = useScopeBranch()
   const L = useLookups()
   const [params] = useSearchParams()
-  const allSales = useData((s) => s.sales)
+  const allSales = useGoodsSales()
   const branches = useData((s) => s.branches)
   const setSaleStatus = useData((s) => s.setSaleStatus)
   const deleteSale = useData((s) => s.deleteSale)

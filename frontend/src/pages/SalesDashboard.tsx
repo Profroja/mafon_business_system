@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/primitives'
 import { Panel, StatTile, panelTint, pt } from '@/components/ui/Panel'
 import { DataTable, SnTd, SnTh, type Column } from '@/components/ui/DataTable'
 import { PaymentLabel, SaleStatusBadge, useLookups } from '@/components/domain'
-import { useData } from '@/store/data'
+import { useGoodsSales } from '@/store/data'
 import { can, useCurrentUser, useScopeBranch } from '@/store/session'
 import { completed, inRange, pct, periodRange, previousRange, sumSales } from '@/lib/analytics'
 import type { Sale } from '@/data/types'
@@ -19,7 +19,7 @@ export default function SalesDashboard() {
   const user = useCurrentUser()!
   const scope = useScopeBranch()
   const L = useLookups()
-  const allSales = useData((s) => s.sales)
+  const allSales = useGoodsSales()
 
   const mine = useMemo(() => allSales.filter((s) => (!scope || s.branchId === scope) && (user.role !== 'sales' || s.sellerId === user.id)), [allSales, scope, user])
   const today = useMemo(() => mine.filter((s) => inRange(s.date, periodRange('today'))).sort((a, b) => b.date.localeCompare(a.date)), [mine])

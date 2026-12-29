@@ -28,7 +28,7 @@ type FormState = {
 }
 
 /** "Add New Product" / "Edit Product" popup, opened from the Products & Stock page. */
-export function ProductFormModal({ product, onClose }: { product?: Product; onClose: () => void }) {
+export function ProductFormModal({ product, service, onClose }: { product?: Product; service?: boolean; onClose: () => void }) {
   const { t } = useTranslation()
   const user = useCurrentUser()!
   // only the General Manager and the Accountant set prices; others register the goods and the manager prices them
@@ -57,7 +57,7 @@ export function ProductFormModal({ product, onClose }: { product?: Product; onCl
     image: product?.image ?? null,
     initialBranch: stockBranch?.id ?? '',
     initialQty: '',
-    isService: product?.isService ?? false,
+    isService: product?.isService ?? !!service,
   }))
   const [errors, setErrors] = useState<Partial<Record<keyof FormState, string>>>({})
   const [busy, setBusy] = useState(false)
@@ -153,8 +153,8 @@ export function ProductFormModal({ product, onClose }: { product?: Product; onCl
       open
       onClose={onClose}
       size="lg"
-      title={product ? t('product.editTitle') : t('product.newTitle')}
-      subtitle={product ? product.name : t('product.newSub')}
+      title={f.isService ? (product ? t('workshop.editService') : t('workshop.newService')) : product ? t('product.editTitle') : t('product.newTitle')}
+      subtitle={product ? product.name : f.isService ? t('workshop.newServiceSub') : t('product.newSub')}
       footer={
         <>
           <Button type="button" variant="secondary" onClick={onClose}>
@@ -218,13 +218,6 @@ export function ProductFormModal({ product, onClose }: { product?: Product; onCl
             </div>
           )}
         </Field>
-        <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-line bg-slate-50 px-4 py-3 sm:col-span-2">
-          <input type="checkbox" checked={f.isService} onChange={(e) => set('isService', e.target.checked)} className="mt-0.5 size-4 accent-navy-800" />
-          <span>
-            <span className="block text-sm font-semibold text-slate-800">{t('product.isService')}</span>
-            <span className="block text-xs text-slate-500">{t('product.isServiceHint')}</span>
-          </span>
-        </label>
         {canPrice && !f.isService && (
           <>
             <Field label={t('inventory.buyPrice')} required error={errors.buyPrice}>

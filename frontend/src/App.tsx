@@ -23,6 +23,7 @@ const Users = lazy(() => import('./pages/Users'))
 const Settings = lazy(() => import('./pages/Settings'))
 const DailyClosing = lazy(() => import('./pages/DailyClosing'))
 const CashFlow = lazy(() => import('./pages/CashFlow'))
+const Workshop = lazy(() => import('./pages/Workshop'))
 
 const Loading = () => (
   <div className="grid h-64 place-items-center text-slate-400">
@@ -45,6 +46,7 @@ const router = createBrowserRouter([
       { index: true, element: page('dashboard', <Dashboard />) },
       { path: 'pos', element: page('pos', <Pos />) },
       { path: 'sales', element: page('sales', <SalesHistory />) },
+      { path: 'workshop', element: page('workshop', <Workshop />) },
       { path: 'inventory', element: page('inventory', <Inventory />) },
       { path: 'transfers', element: page('transfers', <Transfers />) },
       { path: 'daily-sales', element: <Navigate to="/" replace /> },

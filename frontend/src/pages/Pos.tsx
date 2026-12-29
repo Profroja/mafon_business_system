@@ -61,7 +61,7 @@ export default function Pos() {
   // Only products that are actually in stock at this branch are offered for sale.
   const here = useMemo(() => {
     const ids = new Set(stock.filter((s) => s.branchId === branchId && s.qty > 0).map((s) => s.productId))
-    return products.filter((p) => p.isService || ids.has(p.id))
+    return products.filter((p) => !p.isService && ids.has(p.id))
   }, [products, stock, branchId])
   const shownCats = useMemo(() => categories.filter((c) => here.some((p) => p.categoryId === c.id)), [categories, here])
 

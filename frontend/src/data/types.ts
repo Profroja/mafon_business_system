@@ -21,6 +21,7 @@ export type NavKey =
   | 'reports'
   | 'users'
   | 'settings'
+  | 'workshop'
 export type Lang = 'sw' | 'en'
 export type Localized = { sw: string; en: string }
 

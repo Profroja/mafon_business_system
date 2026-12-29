@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import { setBrand, setBrandIcon } from '@/lib/brand'
 import { create } from 'zustand'
 import { del, get, patch, post } from '@/lib/api'
@@ -139,7 +140,14 @@ interface DataState {
   setTransferStatus: (
     id: string,
     status: TransferStatus,
-    extra?: { items?: { productId: string; qty: number }[]; prices?: { productId: string; price: number }[]; received?: { productId: string; qty: number }[]; note?: string; signature?: string; carrier?: string },
+    extra?: {
+      items?: { productId: string; qty: number }[]
+      prices?: { productId: string; price: number }[]
+      received?: { productId: string; qty: number }[]
+      note?: string
+      signature?: string
+      carrier?: string
+    },
   ) => Promise<void>
   /** General Manager / Accountant: buying price, default selling price and the price at each branch (0 = default) */
   setPrices: (id: string, p: { buyPrice?: number; sellPrice?: number; branchPrices?: { branchId: string; price: number }[] }) => Promise<Product>
@@ -450,3 +458,13 @@ export const useData = create<DataState>((set, getState) => ({
 
 /** Reorder level of a product (the same for every branch). */
 export const branchMin = (p: Product, _branchId?: string) => p.minStock
+
+/** A workshop job: every line is a service (recorded on the Workshop page, not the POS). */
+export const isWorkshopSale = (s: Sale, products: Product[]) => s.items.length > 0 && s.items.every((i) => products.find((p) => p.id === i.productId)?.isService)
+
+/** Sales of goods only: workshop jobs live on their own page */
+export function useGoodsSales() {
+  const sales = useData((s) => s.sales)
+  const products = useData((s) => s.products)
+  return useMemo(() => sales.filter((s) => !isWorkshopSale(s, products)), [sales, products])
+}

@@ -15,6 +15,7 @@ import {
   UserCog,
   Users,
   Wallet,
+  Wrench,
   type LucideIcon,
 } from 'lucide-react'
 import type { NavKey } from '@/store/session'
@@ -32,6 +33,7 @@ export const navGroups: { key: string; items: NavItem[] }[] = [
     items: [
       { key: 'pos', path: '/pos', icon: ShoppingCart },
       { key: 'sales', path: '/sales', icon: ReceiptText },
+      { key: 'workshop', path: '/workshop', icon: Wrench },
       { key: 'customers', path: '/customers', icon: Users },
     ],
   },

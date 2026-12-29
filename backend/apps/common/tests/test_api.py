@@ -951,6 +951,8 @@ class TesterFeedbackTests(Base):
         self.assertEqual((r.json()['total'], r.json()['items'][0]['note']), (45000, 'Geti la mteja'))
         self.assertFalse(StockLevel.objects.filter(product=job).exists())
         self.assertFalse(StockMovement.objects.filter(product=job).exists())
+        mixed = {'items': [line, {'productId': str(self.prod.pk), 'qty': 1, 'price': 28000}], 'paymentMethod': 'cash', 'status': 'completed'}
+        self.assertEqual(s1.post('/api/sales', mixed, format='json').json()['code'], 'mixed_services')
         r = self.client_for(self.admin).get('/api/products')
         self.assertTrue(next(p for p in r.json() if p['id'] == str(job.pk))['priced'])
 
