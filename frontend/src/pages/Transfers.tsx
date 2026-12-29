@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ArrowRight, PackageCheck, Plus, Trash2, TriangleAlert, Truck, X } from 'lucide-react'
+import { ArrowRight, BadgeCheck, PackageCheck, PackageOpen, Plus, Trash2, TriangleAlert, Truck, X } from 'lucide-react'
 import { ArrowLeftRight as HdrArrowLeftRight } from 'lucide-react'
 import { confirmAlert, toast } from '@/lib/alert'
 import { errorMessage, fieldErrors, toastError } from '@/lib/errors'
-import { AmountInput, Button, Card, Field, PageHeader, Select, Textarea, CardHeader } from '@/components/ui/primitives'
+import { AmountInput, Button, Card, Field, Input, PageHeader, Select, Textarea, CardHeader } from '@/components/ui/primitives'
 import { DataTable, TwoLine, type Column } from '@/components/ui/DataTable'
 import { FilterSelect, SearchBox, Toolbar } from '@/components/ui/Toolbar'
 import { ConfirmDialog, Drawer, Modal } from '@/components/ui/overlays'
@@ -14,9 +14,10 @@ import { useData } from '@/store/data'
 import { abilities, canWrite, useCurrentUser, useScopeBranch, granted } from '@/store/session'
 import { loc } from '@/i18n'
 import type { Transfer, User } from '@/data/types'
+import { SignaturePad } from '@/components/SignaturePad'
 import { cn, fmtDate, fmtDateTime, num, priceAt } from '@/lib/utils'
 
-type Action = 'shipped' | 'received' | 'rejected'
+type Action = 'approved' | 'shipped' | 'received' | 'rejected'
 
 /**
  * Simple flow (same rules as transfer_actions() on the server):
@@ -29,13 +30,21 @@ function canDelete(t: Transfer, u: User) {
   return (u.role === 'storekeeper' || u.role === 'branch_manager' || granted(u, 'transfers')) && u.branchId === t.fromBranchId
 }
 
+const signedTransfers = () => useData.getState().settings.transferSignatures
+
 function nextAction(t: Transfer, u: User): Action | null {
-  if ((t.status === 'pending' || t.status === 'approved') && u.role === 'admin') return 'shipped'
+  if (signedTransfers()) {
+    // signed flow: the manager approves (signs), the sending store releases the goods (signs), the branch receives (signs)
+    if (t.status === 'pending' && u.role === 'admin') return 'approved'
+    if (t.status === 'approved' && (u.role === 'admin' || (u.branchId === t.fromBranchId && (u.role === 'branch_manager' || u.role === 'storekeeper' || granted(u, 'transfers'))))) return 'shipped'
+  } else if ((t.status === 'pending' || t.status === 'approved') && u.role === 'admin') return 'shipped'
   if (t.status === 'shipped' && (u.role === 'admin' || (u.branchId === t.toBranchId && (u.role === 'branch_manager' || u.role === 'storekeeper' || granted(u, 'transfers'))))) return 'received'
   return null
 }
 
 const meta = {
+  approved: { label: 'transfers.approve', icon: BadgeCheck, tone: 'primary', title: 'transfers.approveTitle', text: 'transfers.approveText' },
+  release: { label: 'transfers.release', icon: PackageOpen, tone: 'primary', title: 'transfers.releaseTitle', text: 'transfers.releaseText' },
   shipped: { label: 'transfers.approveShip', icon: Truck, tone: 'primary', title: 'transfers.shipTitle', text: 'transfers.shipText' },
   received: { label: 'transfers.receive', icon: PackageCheck, tone: 'success', title: 'transfers.receiveTitle', text: 'transfers.receiveText' },
   rejected: { label: 'transfers.reject', icon: X, tone: 'danger', title: 'transfers.rejectTitle', text: 'transfers.rejectText' },
@@ -78,7 +87,7 @@ export default function Transfers() {
   const actionButton = (x: Transfer, size: 'sm' | 'md' = 'sm', compact = false) => {
     const a = nextAction(x, user)
     if (!a) return null
-    const m = meta[a]
+    const m = meta[a === 'shipped' && x.status === 'approved' ? 'release' : a]
     return (
       <Button size={size} variant={a === 'received' ? 'success' : 'primary'} icon={m.icon} onClick={() => setPending({ tr: x, action: a })} title={t(m.label)} aria-label={t(m.label)}>
         {compact ? <span className="hidden min-[2200px]:inline">{t(m.label)}</span> : t(m.label)}
@@ -303,7 +312,7 @@ export default function Transfers() {
                     {t('common.delete')}
                   </Button>
                 )}
-                {user.role === 'admin' && selected.status !== 'shipped' && (
+                {user.role === 'admin' && (selected.status === 'pending' || (selected.status === 'approved' && !signedTransfers())) && (
                   <Button variant="secondary" icon={X} onClick={() => setPending({ tr: selected, action: 'rejected' })}>
                     {t('transfers.reject')}
                   </Button>
@@ -353,11 +362,26 @@ export default function Transfers() {
 
           <ul className="mt-5 space-y-2 text-[13px]">
             {selected.history.map((h) => (
-              <li key={h.status + h.at} className="flex items-center justify-between gap-3">
-                <TransferBadge status={h.status} />
-                <span className="text-right text-xs text-slate-500">
-                  {fmtDateTime(h.at)} · {L.user(h.by)?.name}
-                </span>
+              <li key={h.status + h.at}>
+                <div className="flex items-center justify-between gap-3">
+                  <TransferBadge status={h.status} />
+                  <span className="text-right text-xs text-slate-500">
+                    {fmtDateTime(h.at)} · {L.user(h.by)?.name}
+                  </span>
+                </div>
+                {(h.signature || h.carrier) && (
+                  <div className="mt-1.5 flex items-end justify-between gap-3 rounded-xl border border-line bg-slate-50/60 px-3 py-2">
+                    <div className="text-[12px] text-slate-600">
+                      <p className="font-medium text-slate-700">{t(`transfers.signedAs.${h.status}`)}</p>
+                      {h.carrier && (
+                        <p>
+                          {t('transfers.carrier')}: <span className="font-semibold text-slate-900">{h.carrier}</span>
+                        </p>
+                      )}
+                    </div>
+                    {h.signature && <img src={h.signature} alt={t('sign.signature')} className="h-14 max-w-[55%] object-contain" />}
+                  </div>
+                )}
               </li>
             ))}
           </ul>
@@ -582,12 +606,19 @@ function NewTransferModal({ onClose }: { onClose: () => void }) {
 }
 
 /** General Manager approves (and sets the selling price at the receiving branch), or the receiving branch confirms what arrived */
-function TransferActionModal({ tr, action, onClose, onDone }: { tr: Transfer; action: 'shipped' | 'received'; onClose: () => void; onDone: () => void }) {
+function TransferActionModal({ tr, action, onClose, onDone }: { tr: Transfer; action: 'approved' | 'shipped' | 'received'; onClose: () => void; onDone: () => void }) {
   const { t } = useTranslation()
   const L = useLookups()
   const user = useCurrentUser()!
   const setStatus = useData((s) => s.setTransferStatus)
-  const ship = action === 'shipped'
+  const signed = useData((s) => s.settings.transferSignatures)
+  // ship: the manager's approval (with prices and quantity edits); release: the store hands the goods over
+  const release = action === 'shipped' && tr.status === 'approved'
+  const ship = action === 'approved' || (action === 'shipped' && !release)
+  const receive = action === 'received'
+  const [signature, setSignature] = useState('')
+  const [carrier, setCarrier] = useState('')
+  const [tried, setTried] = useState(false)
   const canPrice = ship && abilities.setPrices(user.role)
   const [prices, setPrices] = useState<Record<string, string>>(() =>
     Object.fromEntries(
@@ -604,10 +635,14 @@ function TransferActionModal({ tr, action, onClose, onDone }: { tr: Transfer; ac
   const canEdit = ship && user.role === 'admin'
   const [qtys, setQtys] = useState<Record<string, string>>(() => Object.fromEntries(tr.items.map((i) => [i.productId, String(i.qty)])))
   const edited = canEdit && tr.items.some((i) => Number(qtys[i.productId] || 0) !== i.qty)
-  const short = !ship && tr.items.some((i) => Number(got[i.productId] || 0) < i.qty)
+  const short = receive && tr.items.some((i) => Number(got[i.productId] || 0) < i.qty)
   const bad = !ship && tr.items.some((i) => got[i.productId] === '' || Number(got[i.productId]) > i.qty || Number(got[i.productId]) < 0)
   const save = async () => {
-    if (bad) return toast.error(t('transfers.receivedInvalid'))
+    setTried(true)
+    if (bad) return toast.error(t(release ? 'transfers.releaseInvalid' : 'transfers.receivedInvalid'))
+    if (release && !tr.items.some((i) => Number(got[i.productId] || 0) > 0)) return toast.error(t('transfers.keepOne'))
+    if (release && carrier.trim().length < 2) return toast.error(t('transfers.carrierRequired'))
+    if (signed && !signature) return toast.error(t('sign.required'))
     if (short && note.trim().length < 3) return toast.error(t('transfers.shortNoteRequired'))
     if (canEdit && !tr.items.some((i) => Number(qtys[i.productId] || 0) > 0)) return toast.error(t('transfers.keepOne'))
     setBusy(true)
@@ -619,8 +654,11 @@ function TransferActionModal({ tr, action, onClose, onDone }: { tr: Transfer; ac
           ? {
               ...(canPrice ? { prices: tr.items.map((i) => ({ productId: i.productId, price: Number(prices[i.productId]) || 0 })).filter((x) => x.price > 0) } : {}),
               ...(edited ? { items: tr.items.map((i) => ({ productId: i.productId, qty: Number(qtys[i.productId]) || 0 })) } : {}),
+              ...(signed ? { signature } : {}),
             }
-          : { received: tr.items.map((i) => ({ productId: i.productId, qty: Number(got[i.productId]) })), note: note.trim() },
+          : release
+            ? { items: tr.items.map((i) => ({ productId: i.productId, qty: Number(got[i.productId]) || 0 })), carrier: carrier.trim(), signature }
+            : { received: tr.items.map((i) => ({ productId: i.productId, qty: Number(got[i.productId]) })), note: note.trim(), ...(signed ? { signature } : {}) },
       )
       toast.success(t('transfers.updated', { code: tr.code, status: t(`transferStatus.${action}`) }))
       onDone()
@@ -635,29 +673,29 @@ function TransferActionModal({ tr, action, onClose, onDone }: { tr: Transfer; ac
       open
       onClose={onClose}
       size="lg"
-      title={t(ship ? 'transfers.shipTitle' : 'transfers.receiveTitle', { code: tr.code })}
+      title={t(release ? 'transfers.releaseTitle' : ship ? (signed ? 'transfers.approveTitle' : 'transfers.shipTitle') : 'transfers.receiveTitle', { code: tr.code })}
       subtitle={`${L.branch(tr.fromBranchId)?.name} → ${L.branch(tr.toBranchId)?.name}`}
       footer={
         <>
           <Button variant="secondary" onClick={onClose} disabled={busy}>
             {t('common.cancel')}
           </Button>
-          <Button variant={ship ? 'primary' : 'success'} icon={ship ? Truck : PackageCheck} loading={busy} onClick={save}>
-            {t(ship ? 'transfers.approveShip' : 'transfers.receive')}
+          <Button variant={receive ? 'success' : 'primary'} icon={release ? PackageOpen : ship ? (signed ? BadgeCheck : Truck) : PackageCheck} loading={busy} onClick={save}>
+            {t(release ? 'transfers.release' : ship ? (signed ? 'transfers.approve' : 'transfers.approveShip') : 'transfers.receive')}
           </Button>
         </>
       }
     >
-      <p className="mb-3 text-[13px] text-slate-600">{t(ship ? (canPrice ? 'transfers.shipPriceHelp' : 'transfers.shipText') : 'transfers.receiveHelp')}</p>
+      <p className="mb-3 text-[13px] text-slate-600">{t(release ? 'transfers.releaseHelp' : ship ? (canPrice ? 'transfers.shipPriceHelp' : 'transfers.shipText') : 'transfers.receiveHelp')}</p>
       {canEdit && <p className="mb-3 text-[12.5px] text-slate-500">{t('transfers.editHelp')}</p>}
       <div className="overflow-x-auto rounded-xl border border-line">
         <table className="w-full min-w-[420px] text-[13px]">
           <thead className="bg-slate-50 text-left text-[11.5px] text-slate-500">
             <tr>
               <th className="px-3 py-2 font-medium">{t('stockIn.product')}</th>
-              <th className="px-3 py-2 text-right font-medium">{t(ship ? 'closing.qty' : 'transfers.sentQty')}</th>
+              <th className="px-3 py-2 text-right font-medium">{t(ship ? 'closing.qty' : release ? 'transfers.approvedQty' : 'transfers.sentQty')}</th>
               {canPrice && <th className="px-3 py-2 text-right font-medium">{t('transfers.priceAt', { branch: L.branch(tr.toBranchId)?.name ?? '' })}</th>}
-              {!ship && <th className="px-3 py-2 text-right font-medium">{t('transfers.receivedQty')}</th>}
+              {!ship && <th className="px-3 py-2 text-right font-medium">{t(release ? 'transfers.takenOutQty' : 'transfers.receivedQty')}</th>}
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -715,9 +753,19 @@ function TransferActionModal({ tr, action, onClose, onDone }: { tr: Transfer; ac
           </tbody>
         </table>
       </div>
+      {release && (
+        <Field label={t('transfers.carrier')} required className="mt-4" error={tried && carrier.trim().length < 2 ? t('transfers.carrierRequired') : undefined}>
+          <Input value={carrier} onChange={(e) => setCarrier(e.target.value)} placeholder={t('transfers.carrierPh')} />
+        </Field>
+      )}
       {short && (
         <Field label={t('transfers.shortNote')} required className="mt-4">
           <Textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder={t('transfers.shortNotePh')} />
+        </Field>
+      )}
+      {signed && (
+        <Field label={t(release ? 'sign.releaser' : ship ? 'sign.approver' : 'sign.receiver', { name: user.name })} required className="mt-4">
+          <SignaturePad onChange={setSignature} invalid={tried && !signature} />
         </Field>
       )}
     </Modal>

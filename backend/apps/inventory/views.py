@@ -118,7 +118,9 @@ class StatusSerializer(serializers.Serializer):
     prices = serializers.ListField(child=serializers.DictField(), required=False)  # [{product_id, price}]
     received = serializers.ListField(child=serializers.DictField(), required=False)  # [{product_id, qty}]
     note = serializers.CharField(required=False, allow_blank=True, default='')
-    items = serializers.ListField(child=serializers.DictField(), required=False)  # [{product_id, qty}] General Manager's edits on approval
+    items = serializers.ListField(child=serializers.DictField(), required=False)  # [{product_id, qty}] General Manager's edits on approval, or what was taken out on release
+    signature = serializers.CharField(required=False, allow_blank=True, default='')
+    carrier = serializers.CharField(required=False, allow_blank=True, default='')
 
 
 class TransferViewSet(CreateListRetrieve, ScopedViewSet):
@@ -133,7 +135,7 @@ class TransferViewSet(CreateListRetrieve, ScopedViewSet):
         s = StatusSerializer(data=request.data)
         s.is_valid(raise_exception=True)
         v = s.validated_data
-        tr = change_transfer_status(self.get_object(), v['status'], request.user, prices={str(r.get('product_id')): int(r.get('price') or 0) for r in v.get('prices') or []}, received={str(r.get('product_id')): r.get('qty') for r in v.get('received') or []}, note=v['note'], items={str(r.get('product_id')): r.get('qty') for r in v['items']} if 'items' in v else None)
+        tr = change_transfer_status(self.get_object(), v['status'], request.user, prices={str(r.get('product_id')): int(r.get('price') or 0) for r in v.get('prices') or []}, received={str(r.get('product_id')): r.get('qty') for r in v.get('received') or []}, note=v['note'], items={str(r.get('product_id')): r.get('qty') for r in v['items']} if 'items' in v else None, signature=v['signature'], carrier=v['carrier'])
         tr = self.get_queryset().get(pk=tr.pk)
         return Response(TransferSerializer(tr, context=self.get_serializer_context()).data)
 

@@ -260,7 +260,7 @@ class TransferSerializer(serializers.ModelSerializer):
         ]
         data['receive_note'] = instance.receive_note
         data['short'] = any(i.received_qty is not None and i.received_qty < i.qty for i in instance.items.all())
-        data['history'] = [{'status': e.status, 'at': e.at.isoformat(), 'by': str(e.by_id)} for e in instance.history.all()]
+        data['history'] = [{'status': e.status, 'at': e.at.isoformat(), 'by': str(e.by_id), 'signature': e.signature, 'carrier': e.carrier} for e in instance.history.all()]
         return data
 
     def validate(self, attrs):
@@ -289,7 +289,7 @@ class TransferSerializer(serializers.ModelSerializer):
             for it in items:
                 TransferItem.objects.create(transfer=tr, product=it['product'], qty=it['qty'])
             TransferEvent.objects.create(transfer=tr, status=Transfer.Status.PENDING, by=user)
-            if user.role == 'admin':  # the General Manager's own transfer is approved and sent at once
+            if user.role == 'admin' and not signed_transfers():  # the General Manager's own transfer is approved and sent at once
                 _ship(tr, user)
         return tr
 
@@ -331,11 +331,58 @@ def transfer_actions(tr: Transfer, user) -> list[str]:
         return []
     admin = user.role == 'admin'
     at_to = user.branch_id == tr.to_branch_id
-    if tr.status in ('pending', 'approved') and admin:  # 'approved' only exists on older records
+    store_staff = user.role in ('branch_manager', 'storekeeper') or granted(user, 'transfers')
+    if signed_transfers():
+        # approve (signed) -> someone at the sending store releases the goods (signed) -> the branch receives (signed)
+        if tr.status == 'pending' and admin:
+            return ['approved', 'rejected']
+        if tr.status == 'approved' and (admin or (user.branch_id == tr.from_branch_id and store_staff)):
+            return ['shipped']
+    elif tr.status in ('pending', 'approved') and admin:  # 'approved' only exists on older records
         return ['shipped', 'rejected']
     if tr.status == 'shipped' and (admin or (at_to and (user.role in ('branch_manager', 'storekeeper') or granted(user, 'transfers')))):
         return ['received']
     return []
+
+
+def signed_transfers() -> bool:
+    from apps.org.models import CompanySettings
+
+    return CompanySettings.get().transfer_signatures
+
+
+SIGNATURE_MAX = 300_000
+
+
+def _check_signature(sig: str):
+    if not sig or not sig.startswith('data:image/png;base64,') or len(sig) < 200:
+        raise BusinessError('Sign in the box first.', code='signature_required')
+    if len(sig) > SIGNATURE_MAX:
+        raise BusinessError('The signature is too large.', code='signature_required')
+
+
+def _release_items(tr: Transfer, items: dict | None):
+    """What was actually taken out of the store: up to the approved quantity (less is allowed, 0 removes the line)."""
+    if not items:
+        return
+    kept = 0
+    for it in tr.items.all():
+        raw = items.get(str(it.product_id))
+        try:
+            qty = it.qty if raw is None else Decimal(str(raw))
+        except Exception:
+            raise BusinessError('Enter a valid quantity.', code='received_invalid')
+        if qty > it.qty:
+            raise BusinessError('You cannot take out more than was approved.', code='release_too_many')
+        if qty <= 0:
+            it.delete()
+            continue
+        if qty != it.qty:
+            it.qty = qty
+            it.save(update_fields=['qty'])
+        kept += 1
+    if not kept:
+        raise BusinessError('Take out at least one product.', code='transfer_empty')
 
 
 def _edit_items(tr: Transfer, items: dict):
@@ -370,7 +417,7 @@ def _ship(tr: Transfer, user):
     TransferEvent.objects.create(transfer=tr, status=Transfer.Status.SHIPPED, by=user)
 
 
-def change_transfer_status(tr: Transfer, new_status: str, user, prices: dict | None = None, received: dict | None = None, note: str = '', items: dict | None = None):
+def change_transfer_status(tr: Transfer, new_status: str, user, prices: dict | None = None, received: dict | None = None, note: str = '', items: dict | None = None, signature: str = '', carrier: str = ''):
     """prices: {product_id: selling price at the receiving branch} set by the General Manager on approval.
     received: {product_id: quantity counted on arrival}; missing products count as fully received."""
     if new_status not in transfer_actions(tr, user):
@@ -379,15 +426,24 @@ def change_transfer_status(tr: Transfer, new_status: str, user, prices: dict | N
         tr = Transfer.objects.select_for_update().get(pk=tr.pk)
         if new_status not in transfer_actions(tr, user):  # re-check after lock
             raise BusinessError('This transfer has already changed.', code='stale')
-        if items is not None and new_status == 'shipped' and user.role == 'admin':
+        signed = signed_transfers()
+        approving = new_status == 'approved' or (new_status == 'shipped' and tr.status == 'pending')
+        carrier = (carrier or '').strip()[:120]
+        if signed and new_status in ('approved', 'shipped', 'received'):
+            _check_signature(signature)
+        if signed and new_status == 'shipped' and len(carrier) < 2:
+            raise BusinessError('Write the name of the person taking the goods out.', code='carrier_required')
+        if items is not None and approving and user.role == 'admin':
             _edit_items(tr, items)
+        if signed and new_status == 'shipped':
+            _release_items(tr, items)
         short = False
         for it in tr.items.select_related('product'):
             pid = str(it.product_id)
+            if approving and prices and prices.get(pid) and sets_prices(user):
+                set_branch_price(it.product, tr.to_branch, int(prices[pid]), user, source='transfer')
             if new_status == 'shipped':
                 apply_stock(product=it.product, branch=tr.from_branch, change=-it.qty, reason=StockMovement.Reason.TRANSFER_OUT, ref=tr.code, user=user)
-                if prices and prices.get(pid) and sets_prices(user):
-                    set_branch_price(it.product, tr.to_branch, int(prices[pid]), user, source='transfer')
             elif new_status == 'received':
                 raw = received.get(pid) if received else None
                 try:
@@ -406,7 +462,7 @@ def change_transfer_status(tr: Transfer, new_status: str, user, prices: dict | N
         tr.status = new_status
         tr.receive_note = note.strip() if new_status == 'received' else tr.receive_note
         tr.save(update_fields=['status', 'receive_note', 'updated_at'])
-        TransferEvent.objects.create(transfer=tr, status=new_status, by=user)
+        TransferEvent.objects.create(transfer=tr, status=new_status, by=user, signature=signature if signed else '', carrier=carrier if new_status == 'shipped' else '')
     return tr
 
 

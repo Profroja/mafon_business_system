@@ -41,6 +41,7 @@ const emptySettings: CompanySettings = {
   notifyEmail: false,
   closingMode: 'manual',
   mainStoreSells: true,
+  transferSignatures: false,
   icon: 'hardware',
 }
 
@@ -138,7 +139,7 @@ interface DataState {
   setTransferStatus: (
     id: string,
     status: TransferStatus,
-    extra?: { items?: { productId: string; qty: number }[]; prices?: { productId: string; price: number }[]; received?: { productId: string; qty: number }[]; note?: string },
+    extra?: { items?: { productId: string; qty: number }[]; prices?: { productId: string; price: number }[]; received?: { productId: string; qty: number }[]; note?: string; signature?: string; carrier?: string },
   ) => Promise<void>
   /** General Manager / Accountant: buying price, default selling price and the price at each branch (0 = default) */
   setPrices: (id: string, p: { buyPrice?: number; sellPrice?: number; branchPrices?: { branchId: string; price: number }[] }) => Promise<Product>

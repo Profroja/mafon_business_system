@@ -279,6 +279,10 @@ export default function Settings() {
                 <Toggle checked={draft.mainStoreSells} onChange={(v) => setDraft({ ...draft, mainStoreSells: v })} label={t('settings.mainStoreSells')} />
                 <p className="mt-1 text-[12.5px] text-slate-500">{t('settings.mainStoreSellsHint')}</p>
               </div>
+              <div className="mt-5 border-t border-line pt-5">
+                <Toggle checked={draft.transferSignatures} onChange={(v) => setDraft({ ...draft, transferSignatures: v })} label={t('settings.transferSignatures')} />
+                <p className="mt-1 text-[12.5px] text-slate-500">{t('settings.transferSignaturesHint')}</p>
+              </div>
             </Panel>
           )}
 

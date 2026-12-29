@@ -76,6 +76,8 @@ class CompanySettings(models.Model):
     closing_mode = models.CharField(max_length=6, default='manual')
     # False: the main store only receives and supplies; its goods are sold only after a transfer to a branch
     main_store_sells = models.BooleanField(default=True)
+    # True: transfers are approved, released from the store and received, each with a drawn signature
+    transfer_signatures = models.BooleanField(default=False)
     last_auto_close = models.DateField(null=True, blank=True)  # internal: the last day the auto-close ran
 
     class Meta:

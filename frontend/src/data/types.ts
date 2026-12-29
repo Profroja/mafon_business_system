@@ -226,7 +226,8 @@ export interface Transfer {
   short?: boolean
   status: TransferStatus
   requestedBy: string
-  history: { status: TransferStatus; at: string; by: string }[]
+  /** signature: drawn signature (PNG data URL) when transfers are signed; carrier: who took the goods out */
+  history: { status: TransferStatus; at: string; by: string; signature?: string; carrier?: string }[]
 }
 
 export type ExpenseCategory = 'rent' | 'electricity' | 'water' | 'transport' | 'salaries' | 'maintenance' | 'communication' | 'security' | 'waste' | 'marketing' | 'other'
@@ -330,6 +331,7 @@ export interface CompanySettings {
   /** Funga Hesabu: manual = supervisor closes; auto = days left open close themselves at midnight */
   closingMode: 'manual' | 'auto'
   mainStoreSells: boolean
+  transferSignatures: boolean
   /** logo icon key, see lib/brandIcons */
   icon: string
 }

@@ -896,6 +896,33 @@ class TesterFeedbackTests(Base):
         r = self.client_for(self.admin).post(f"/api/transfers/{r.json()['id']}/status", {'status': 'shipped', 'items': [{'productId': str(self.prod.pk), 'qty': 0}]}, format='json')
         self.assertEqual(r.json()['code'], 'transfer_empty')
 
+    def test_signed_transfer_approve_release_receive(self):
+        from apps.org.models import CompanySettings
+
+        cs = CompanySettings.get()
+        cs.transfer_signatures = True
+        cs.save()
+        sig = 'data:image/png;base64,' + 'A' * 400
+        keeper = self.client_for(User.objects.create_user('kmain', 'kmain@x.tz', PW, name='Kmain', role='storekeeper', branch=self.main))
+        gm, mgr = self.client_for(self.admin), self.client_for(self.mgr1)
+        tid = mgr.post('/api/transfers', {'fromBranchId': str(self.main.pk), 'toBranchId': str(self.b1.pk), 'items': [{'productId': str(self.prod.pk), 'qty': 10}]}, format='json').json()['id']
+        url, before = f'/api/transfers/{tid}/status', self.qty(self.main)
+        self.assertEqual(gm.post(url, {'status': 'approved'}, format='json').json()['code'], 'signature_required')
+        r = gm.post(url, {'status': 'approved', 'signature': sig}, format='json')
+        self.assertEqual((r.status_code, r.json()['status']), (200, 'approved'), r.content)
+        self.assertEqual(self.qty(self.main), before)  # approval does not move stock
+        self.assertEqual(mgr.post(url, {'status': 'shipped', 'signature': sig, 'carrier': 'Juma'}, format='json').status_code, 403)  # not the sending store
+        self.assertEqual(keeper.post(url, {'status': 'shipped', 'signature': sig}, format='json').json()['code'], 'carrier_required')
+        self.assertEqual(keeper.post(url, {'status': 'shipped', 'signature': sig, 'carrier': 'Juma', 'items': [{'productId': str(self.prod.pk), 'qty': 11}]}, format='json').json()['code'], 'release_too_many')
+        r = keeper.post(url, {'status': 'shipped', 'signature': sig, 'carrier': 'Juma Ali', 'items': [{'productId': str(self.prod.pk), 'qty': 8}]}, format='json')
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual((r.json()['items'][0]['qty'], self.qty(self.main)), (8, before - 8))
+        self.assertEqual(r.json()['history'][-1]['carrier'], 'Juma Ali')
+        self.assertEqual(mgr.post(url, {'status': 'received'}, format='json').json()['code'], 'signature_required')
+        r = mgr.post(url, {'status': 'received', 'signature': sig}, format='json')
+        self.assertEqual((r.status_code, r.json()['status']), (200, 'received'))
+        self.assertEqual([bool(h['signature']) for h in r.json()['history']], [False, True, True, True])
+
     def test_expense_batch(self):
         c = self.client_for(self.mgr1)
         base = {'date': timezone.now().isoformat(), 'branchId': str(self.b1.pk), 'payee': ''}

@@ -62,7 +62,9 @@ export function useNotifications(): AppNotification[] {
     }
     if (abilities.approve(user.role) || user.role === 'storekeeper') {
       for (const t of transfers) {
-        if (t.status !== 'pending') continue
+        // signed transfers: an approved one waits for the sending store to release the goods
+        const toRelease = t.status === 'approved' && settings.transferSignatures && (!scope || t.fromBranchId === scope)
+        if (t.status !== 'pending' && !toRelease) continue
         if (scope && t.fromBranchId !== scope && t.toBranchId !== scope) continue
         list.push({
           id: `trf-${t.id}`,

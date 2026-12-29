@@ -160,6 +160,8 @@ class TransferEvent(models.Model):
     status = models.CharField(max_length=10, choices=Transfer.Status.choices)
     by = models.ForeignKey(User, on_delete=models.PROTECT, related_name='+')
     at = models.DateTimeField(auto_now_add=True)
+    signature = models.TextField(blank=True)  # drawn signature, a PNG data URL
+    carrier = models.CharField(max_length=120, blank=True)  # on release: who took the goods out of the store
 
     class Meta:
         ordering = ['at']
