@@ -505,6 +505,10 @@ const en: Dict = {
     categoriesCount: '{{n}} categories',
   },
   product: {
+    isService: 'This is a service (workshop) – no stock',
+    isServiceHint: 'E.g. cutting, welding, fitting. No stock or transfers; the price is typed at the sale as agreed with the customer.',
+    services: 'Services / Workshop',
+    servicesSub: 'Services without stock; the price is set for each job',
     newTitle: 'Add New Product',
     editTitle: 'Edit Product',
     newSub: 'Register a new product in the company catalogue.',
@@ -537,6 +541,9 @@ const en: Dict = {
     preview: 'Preview',
   },
   sales: {
+    serviceTag: 'Service · price agreed',
+    priceByJob: 'Price per job',
+    jobNotePh: 'What the job was (e.g. welding a gate)',
     width: 'Width',
     length: 'Length',
     sizeRequired: 'Enter the width and length.',
@@ -858,6 +865,8 @@ const en: Dict = {
     typeBranch: 'Regular Branch',
   },
   reports: {
+    goodsSales: 'Goods sales',
+    serviceIncome: 'Service income',
     otherCosts: 'Other Costs (Payroll, Tax…)',
     otherCostsTable: 'Other Company Costs',
     salesLines: 'All Sales – Product by Product',
@@ -1515,6 +1524,7 @@ const en: Dict = {
     debtSplit: 'Cash {{cash}} · Bank {{bank}} · Lipa {{lipa}}',
   },
   errors: {
+    service_no_stock: 'A service has no stock to transfer.',
     size_required: 'Enter the width and length of the product sold by measurement.',
     signature_required: 'Sign first.',
     carrier_required: 'Write the name of the person taking the goods.',

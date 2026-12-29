@@ -82,6 +82,8 @@ export interface Product {
   minStock: number
   description: string
   image: string | null
+  /** a service (workshop job): no stock, the price is agreed per job */
+  isService?: boolean
   createdAt: string
 }
 
@@ -150,6 +152,8 @@ export interface LineItem {
   /** sold by measurement: metres; qty = width x length (m2) */
   width?: number | null
   length?: number | null
+  /** services: what the job was */
+  note?: string
 }
 
 export interface Sale {

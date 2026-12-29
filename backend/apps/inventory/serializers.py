@@ -57,7 +57,7 @@ class ProductSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Product
-        fields = ['id', 'sku', 'name', 'category_id', 'unit_id', 'buy_price', 'sell_price', 'min_stock', 'description', 'image', 'created_at', 'initial_stock']
+        fields = ['id', 'sku', 'name', 'category_id', 'unit_id', 'buy_price', 'sell_price', 'min_stock', 'description', 'image', 'is_service', 'created_at', 'initial_stock']
         read_only_fields = ['id', 'created_at']
         # the product code is not asked for on the form any more: the server gives one when it is left out
         extra_kwargs = {'sku': {'required': False, 'allow_blank': True}}
@@ -96,7 +96,7 @@ class ProductSerializer(serializers.ModelSerializer):
             product = super().create(validated_data)
             for f in ('buy_price', 'sell_price'):
                 log_price(product, f.split('_')[0], 0, getattr(product, f), user, source='product')
-            if initial and initial['qty'] > 0:
+            if initial and initial['qty'] > 0 and not product.is_service:
                 check_branch(user, initial['branch'])
                 apply_stock(product=product, branch=initial['branch'], change=initial['qty'], reason=StockMovement.Reason.OPENING, ref=product.sku, user=user)
         return product
@@ -271,6 +271,8 @@ class TransferSerializer(serializers.ModelSerializer):
         user = self.context['request'].user
         if user.role not in ('admin',) and user.branch_id not in (attrs['from_branch'].pk, attrs['to_branch'].pk):
             raise serializers.ValidationError({'from_branch_id': 'A transfer must involve your branch.'})
+        if any(it['product'].is_service for it in attrs['items']):
+            raise BusinessError('Services have no stock to transfer.', code='service_no_stock')
         unpriced = [it['product'].name for it in attrs['items'] if not is_priced(it['product'])]
         if unpriced:
             raise BusinessError(f'Waiting for the General Manager or Accountant to set the price of: {", ".join(unpriced)}.', code='not_priced')
@@ -296,6 +298,8 @@ class TransferSerializer(serializers.ModelSerializer):
 
 def is_priced(product) -> bool:
     """A product can move between branches only once it has a selling price at every branch."""
+    if product.is_service:
+        return True  # the price is agreed per job
     if product.sell_price and product.sell_price > 0:
         return True  # the default price covers every branch
     priced = {bp.branch_id for bp in product.branch_prices.all() if bp.price > 0}

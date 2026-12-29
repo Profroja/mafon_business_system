@@ -29,6 +29,8 @@ class Product(BaseModel):
     min_stock = models.DecimalField(default=0, **QTY)
     description = models.TextField(blank=True)
     image = models.FileField(upload_to='products/', blank=True, null=True)
+    # a service (workshop job): no stock, no transfers; the price is agreed per job at the sale
+    is_service = models.BooleanField(default=False)
 
     class Meta:
         ordering = ['name']

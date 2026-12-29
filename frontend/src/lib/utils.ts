@@ -32,7 +32,8 @@ export function num(n: number) {
 }
 
 /** Quantity of a sold line: "2.55 × 30 m (76.5 m²)" when sold by measurement, otherwise the number */
-export function qtyText(i: { qty: number; width?: number | null; length?: number | null }) {
+export function qtyText(i: { qty: number; width?: number | null; length?: number | null; note?: string }) {
+  if (i.note) return `${num(i.qty)} (${i.note})`
   return i.width ? `${num(i.width)} × ${num(i.length ?? 0)} m (${num(i.qty)} m²)` : num(i.qty)
 }
 

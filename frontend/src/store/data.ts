@@ -70,7 +70,7 @@ type CollectionKey = keyof typeof collections
 export interface NewSale {
   branchId: string
   customerId: string | null
-  items: { productId: string; qty: number; price: number }[]
+  items: { productId: string; qty: number; price: number; width?: number; length?: number; note?: string }[]
   discount: number
   paymentMethod: PaymentMethod
   reference: string
@@ -118,7 +118,7 @@ interface DataState {
   editSale: (
     id: string,
     e: {
-      items: { productId: string; qty: number; price: number }[]
+      items: { productId: string; qty: number; price: number; width?: number; length?: number; note?: string }[]
       discount: number
       paymentMethod: PaymentMethod
       reference: string

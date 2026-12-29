@@ -14,7 +14,7 @@ import { SplitPayInput, fromSplits, splitOk, toSplits, type SplitRow } from '@/c
 import type { PaymentMethod, Sale } from '@/data/types'
 
 const METHODS: PaymentMethod[] = ['cash', 'mpesa', 'tigopesa', 'airtel', 'bank', 'split']
-type Line = { productId: string; qty: string; price: string; width?: string; length?: string }
+type Line = { productId: string; qty: string; price: string; width?: string; length?: string; note?: string }
 
 /** General Manager / Supervisor: change a recorded sale (goods returned, wrong price...). A reason is required. */
 export function EditSaleModal({ sale, onClose }: { sale: Sale; onClose: () => void }) {
@@ -27,7 +27,7 @@ export function EditSaleModal({ sale, onClose }: { sale: Sale; onClose: () => vo
   const editSale = useData((s) => s.editSale)
 
   const [lines, setLines] = useState<Line[]>(
-    sale.items.map((i) => ({ productId: i.productId, qty: String(i.qty), price: String(i.price), ...(i.width ? { width: String(i.width), length: String(i.length ?? '') } : {}) })),
+    sale.items.map((i) => ({ productId: i.productId, qty: String(i.qty), price: String(i.price), ...(i.width ? { width: String(i.width), length: String(i.length ?? '') } : {}), note: i.note ?? '' })),
   )
   const [discount, setDiscount] = useState(String(sale.discount || ''))
   const [method, setMethod] = useState<PaymentMethod>(sale.paymentMethod)
@@ -39,7 +39,10 @@ export function EditSaleModal({ sale, onClose }: { sale: Sale; onClose: () => vo
   const [busy, setBusy] = useState(false)
 
   /** what can be sold: today's stock at the branch plus what this sale already holds */
-  const avail = (pid: string) => (stock.find((s) => s.productId === pid && s.branchId === sale.branchId)?.qty ?? 0) + sale.items.filter((i) => i.productId === pid).reduce((a, i) => a + i.qty, 0)
+  const avail = (pid: string) =>
+    (products.find((p) => p.id === pid)?.isService ? Infinity : 0) +
+    (stock.find((s) => s.productId === pid && s.branchId === sale.branchId)?.qty ?? 0) +
+    sale.items.filter((i) => i.productId === pid).reduce((a, i) => a + i.qty, 0)
   const addable = useMemo(
     () => products.filter((p) => !lines.some((l) => l.productId === p.id) && avail(p.id) > 0).sort((a, b) => a.name.localeCompare(b.name)),
     [products, lines, stock], // eslint-disable-line react-hooks/exhaustive-deps
@@ -86,7 +89,13 @@ export function EditSaleModal({ sale, onClose }: { sale: Sale; onClose: () => vo
     setBusy(true)
     try {
       await editSale(sale.id, {
-        items: lines.map((l) => ({ productId: l.productId, qty: Number(l.qty), price: Number(l.price), ...(byArea(l.productId) ? { width: Number(l.width), length: Number(l.length) } : {}) })),
+        items: lines.map((l) => ({
+          productId: l.productId,
+          qty: Number(l.qty),
+          price: Number(l.price),
+          ...(byArea(l.productId) ? { width: Number(l.width), length: Number(l.length) } : {}),
+          ...(l.note ? { note: l.note } : {}),
+        })),
         discount: disc,
         paymentMethod: method,
         reference: method === 'cash' || method === 'split' ? '' : reference.trim(),
@@ -145,7 +154,7 @@ export function EditSaleModal({ sale, onClose }: { sale: Sale; onClose: () => vo
                   <td className="px-3 py-2.5">
                     <p className="font-medium text-slate-900">{p?.name ?? '—'}</p>
                     <p className="text-xs text-slate-400">
-                      {t('sales.available', { n: num(avail(l.productId)) })} · {loc(L.unit(p?.unitId ?? '')?.name).toLowerCase()}
+                      {p?.isService ? l.note || t('sales.serviceTag') : `${t('sales.available', { n: num(avail(l.productId)) })} · ${loc(L.unit(p?.unitId ?? '')?.name).toLowerCase()}`}
                     </p>
                   </td>
                   <td className="px-2 py-2">

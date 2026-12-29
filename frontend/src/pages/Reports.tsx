@@ -73,6 +73,8 @@ export default function Reports() {
 
   const buy = (productId: string) => L.product(productId)?.buyPrice ?? 0
   const revenue = sumSales(sales)
+  // workshop jobs (services) shown apart from goods
+  const serviceIncome = sum(sales, (s) => sum(s.items, (i) => (L.product(i.productId)?.isService ? i.qty * i.price : 0)))
   const cogs = sum(sales, (s) => sum(s.items, (i) => i.qty * buy(i.productId)))
   const expTotal = sumExpenses(expenses)
   const discountOf = (s: Sale) => sum(s.items, (i) => i.qty * i.price) - s.total
@@ -206,6 +208,12 @@ export default function Reports() {
     ]
     summary = [
       { label: t('reports.revenue'), value: tzs(revenue) },
+      ...(serviceIncome > 0
+        ? [
+            { label: t('reports.goodsSales'), value: tzs(revenue - serviceIncome) },
+            { label: t('reports.serviceIncome'), value: tzs(serviceIncome) },
+          ]
+        : []),
       { label: t('reports.txCount'), value: sales.length },
       { label: t('reports.avgTicket'), value: tzs(sales.length ? revenue / sales.length : 0) },
       { label: t('reports.unitsSold'), value: units },
@@ -213,7 +221,13 @@ export default function Reports() {
     body = (
       <>
         <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
-          <KpiCard label={t('reports.revenue')} value={tzs(revenue)} icon={TrendingUp} accent="green" foot={tzs(revenue)} />
+          <KpiCard
+            label={t('reports.revenue')}
+            value={tzs(revenue)}
+            icon={TrendingUp}
+            accent="green"
+            foot={serviceIncome > 0 ? `${t('reports.goodsSales')}: ${tzsCompact(revenue - serviceIncome)} · ${t('reports.serviceIncome')}: ${tzsCompact(serviceIncome)}` : tzs(revenue)}
+          />
           <KpiCard label={t('reports.txCount')} value={num(sales.length)} icon={Receipt} accent="navy" />
           <KpiCard label={t('reports.avgTicket')} value={tzsCompact(sales.length ? revenue / sales.length : 0)} icon={Coins} accent="sky" />
           <KpiCard label={t('reports.unitsSold')} value={num(units)} icon={Package} accent="violet" />

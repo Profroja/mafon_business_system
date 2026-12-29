@@ -35,8 +35,10 @@ class SaleLineSerializer(serializers.Serializer):
     price = serializers.IntegerField(min_value=1)
     width = serializers.DecimalField(max_digits=8, decimal_places=2, min_value=Decimal('0.01'), required=False, allow_null=True)
     length = serializers.DecimalField(max_digits=8, decimal_places=2, min_value=Decimal('0.01'), required=False, allow_null=True)
+    note = serializers.CharField(max_length=200, required=False, allow_blank=True, default='')
 
     def validate(self, attrs):
+        attrs['note'] = attrs.get('note', '').strip() if attrs['product'].is_service else ''
         if attrs['product'].unit.by_area:
             # sold by measurement: the quantity is the area, width x length in metres
             if not attrs.get('width') or not attrs.get('length'):
@@ -101,7 +103,7 @@ class SaleSerializer(serializers.ModelSerializer):
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
-        data['items'] = [{'product_id': str(i.product_id), 'qty': float(i.qty), 'price': i.price, 'width': None if i.width is None else float(i.width), 'length': None if i.length is None else float(i.length)} for i in instance.items.all()]
+        data['items'] = [{'product_id': str(i.product_id), 'qty': float(i.qty), 'price': i.price, 'width': None if i.width is None else float(i.width), 'length': None if i.length is None else float(i.length), 'note': i.note} for i in instance.items.all()]
         data['status'] = instance.status
         if instance.payment_method == Sale.Payment.CREDIT:
             data['paid'] = debt_paid(instance)
@@ -140,6 +142,8 @@ class SaleSerializer(serializers.ModelSerializer):
             for it in attrs['items']:
                 need[it['product']] = need.get(it['product'], 0) + it['qty']
             for product, qty in need.items():
+                if product.is_service:
+                    continue
                 level = StockLevel.objects.filter(product=product, branch=branch).first()
                 have = level.qty if level else 0
                 if have < qty:
@@ -173,7 +177,7 @@ class SaleSerializer(serializers.ModelSerializer):
                 **validated_data,
             )
             for it in items:
-                SaleItem.objects.create(sale=sale, product=it['product'], qty=it['qty'], price=it['price'], cost=it['product'].buy_price, width=it.get('width'), length=it.get('length'))
+                SaleItem.objects.create(sale=sale, product=it['product'], qty=it['qty'], price=it['price'], cost=it['product'].buy_price, width=it.get('width'), length=it.get('length'), note=it.get('note', ''))
                 if sale.status == Sale.Status.COMPLETED:
                     apply_stock(product=it['product'], branch=branch, change=-it['qty'], reason=StockMovement.Reason.SALE, ref=sale.receipt_no, user=user)
         return sale
@@ -323,7 +327,7 @@ def delete_debt_payment(p: DebtPayment, reason, user):
 
 def sale_snapshot(sale: Sale) -> dict:
     return {
-        'items': [{'product_id': str(i.product_id), 'qty': float(i.qty), 'price': i.price, 'width': None if i.width is None else float(i.width), 'length': None if i.length is None else float(i.length)} for i in sale.items.all()],
+        'items': [{'product_id': str(i.product_id), 'qty': float(i.qty), 'price': i.price, 'width': None if i.width is None else float(i.width), 'length': None if i.length is None else float(i.length), 'note': i.note} for i in sale.items.all()],
         'discount': sale.discount,
         'subtotal': sale.subtotal,
         'total': sale.total,
@@ -389,7 +393,7 @@ def edit_sale(sale: Sale, data: dict, user) -> Sale:
         sale.items.all().delete()
         for it in data['items']:
             p = it['product']
-            SaleItem.objects.create(sale=sale, product=p, qty=it['qty'], price=it['price'], cost=costs.get(p.pk, p.buy_price), width=it.get('width'), length=it.get('length'))
+            SaleItem.objects.create(sale=sale, product=p, qty=it['qty'], price=it['price'], cost=costs.get(p.pk, p.buy_price), width=it.get('width'), length=it.get('length'), note=it.get('note', ''))
         sale.subtotal, sale.discount, sale.total = subtotal, discount, subtotal - discount
         if (sale.payment_method == Sale.Payment.CREDIT) != (data['payment_method'] == Sale.Payment.CREDIT):
             raise BusinessError('A credit sale stays a credit sale; a paid sale cannot become credit.', code='credit_locked')

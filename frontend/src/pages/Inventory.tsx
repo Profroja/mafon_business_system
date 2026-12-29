@@ -56,6 +56,7 @@ export default function Inventory() {
   const [counting, setCounting] = useState(false)
   const [adding, setAdding] = useState<Row | null>(null)
   const [editing, setEditing] = useState<Product | 'new' | null>(null)
+  const services = useMemo(() => products.filter((p) => p.isService).sort((x, y) => x.name.localeCompare(y.name)), [products])
 
   const showCost = abilities.seeCosts(user.role)
   const showSell = abilities.seeSellPrices(user.role)
@@ -410,6 +411,22 @@ export default function Inventory() {
           }}
         />
       </Card>
+
+      {services.length > 0 && (
+        <Card className="mt-5 overflow-hidden">
+          <CardHeader title={t('product.services')} subtitle={t('product.servicesSub')} icon={Package} />
+          <ul className="divide-y divide-slate-100">
+            {services.map((p, i) => (
+              <li key={p.id} className="flex items-center gap-3 px-5 py-2.5 text-sm">
+                <span className="w-6 text-xs text-slate-400">{i + 1}</span>
+                <span className="flex-1 font-medium text-slate-800">{p.name}</span>
+                <span className="text-xs text-slate-500">{loc(L.category(p.categoryId)?.name)}</span>
+                {canManage && <Button size="sm" variant="secondary" icon={Pencil} onClick={() => setEditing(p)} aria-label={t('common.edit')} />}
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
 
       {adding && <AddQuantityModal product={adding.p} branchId={adding.branchId} onClose={() => setAdding(null)} />}
       <ProductDrawer

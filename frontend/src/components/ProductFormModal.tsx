@@ -24,6 +24,7 @@ type FormState = {
   image: string | null
   initialBranch: string
   initialQty: string
+  isService: boolean
 }
 
 /** "Add New Product" / "Edit Product" popup, opened from the Products & Stock page. */
@@ -56,6 +57,7 @@ export function ProductFormModal({ product, onClose }: { product?: Product; onCl
     image: product?.image ?? null,
     initialBranch: stockBranch?.id ?? '',
     initialQty: '',
+    isService: product?.isService ?? false,
   }))
   const [errors, setErrors] = useState<Partial<Record<keyof FormState, string>>>({})
   const [busy, setBusy] = useState(false)
@@ -106,8 +108,8 @@ export function ProductFormModal({ product, onClose }: { product?: Product; onCl
     if (!f.name.trim()) errs.name = t('validation.required')
     if (!f.categoryId) errs.categoryId = t('validation.required')
     if (!f.unitId) errs.unitId = t('validation.required')
-    if (canPrice && !(buy > 0)) errs.buyPrice = t('validation.positive')
-    if (canPrice && !(sell > 0)) errs.sellPrice = t('validation.positive')
+    if (canPrice && !f.isService && !(buy > 0)) errs.buyPrice = t('validation.positive')
+    if (canPrice && !f.isService && !(sell > 0)) errs.sellPrice = t('validation.positive')
     setErrors(errs)
     if (Object.keys(errs).length) return toast.error(t('validation.fixErrors'))
 
@@ -116,8 +118,9 @@ export function ProductFormModal({ product, onClose }: { product?: Product; onCl
       sku: product?.sku ?? '', // a new product gets its code from the server
       categoryId: f.categoryId,
       unitId: f.unitId,
-      buyPrice: buy,
-      sellPrice: sell,
+      buyPrice: f.isService ? 0 : buy,
+      sellPrice: f.isService ? 0 : sell,
+      isService: f.isService,
       minStock: Number(f.minStock),
       description: product?.description ?? '',
       image: f.image,
@@ -128,7 +131,7 @@ export function ProductFormModal({ product, onClose }: { product?: Product; onCl
         await updateProduct(product.id, data)
         toast.success(t('product.updated', { name: data.name }))
       } else {
-        await addProduct(data, Number(f.initialQty) > 0 && f.initialBranch ? { branchId: f.initialBranch, qty: Number(f.initialQty) } : undefined)
+        await addProduct(data, !f.isService && Number(f.initialQty) > 0 && f.initialBranch ? { branchId: f.initialBranch, qty: Number(f.initialQty) } : undefined)
         toast.success(t('product.saved', { name: data.name }))
         if (!canPrice) {
           onClose()
@@ -215,7 +218,14 @@ export function ProductFormModal({ product, onClose }: { product?: Product; onCl
             </div>
           )}
         </Field>
-        {canPrice && (
+        <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-line bg-slate-50 px-4 py-3 sm:col-span-2">
+          <input type="checkbox" checked={f.isService} onChange={(e) => set('isService', e.target.checked)} className="mt-0.5 size-4 accent-navy-800" />
+          <span>
+            <span className="block text-sm font-semibold text-slate-800">{t('product.isService')}</span>
+            <span className="block text-xs text-slate-500">{t('product.isServiceHint')}</span>
+          </span>
+        </label>
+        {canPrice && !f.isService && (
           <>
             <Field label={t('inventory.buyPrice')} required error={errors.buyPrice}>
               <AmountInput value={f.buyPrice} onValueChange={(v) => set('buyPrice', v)} placeholder="0" suffix="TZS" invalid={!!errors.buyPrice} className="tabular" />
@@ -238,9 +248,9 @@ export function ProductFormModal({ product, onClose }: { product?: Product; onCl
             )}
           </>
         )}
-        {!canPrice && <p className="rounded-xl bg-amber-50 px-4 py-3 text-[13px] text-amber-800 sm:col-span-2">{t('prices.managerSets')}</p>}
+        {!canPrice && !f.isService && <p className="rounded-xl bg-amber-50 px-4 py-3 text-[13px] text-amber-800 sm:col-span-2">{t('prices.managerSets')}</p>}
 
-        {!product && canStockMain && (
+        {!product && canStockMain && !f.isService && (
           <>
             <Field label={t('product.initialBranch')}>
               <div className="flex h-10 items-center gap-2 rounded-lg border border-line bg-slate-50 px-3 text-sm">

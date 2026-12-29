@@ -940,6 +940,20 @@ class TesterFeedbackTests(Base):
         self.assertEqual((it['qty'], it['width'], it['length'], r.json()['total']), (76.5, 2.55, 30.0, 267750))
         self.assertEqual(float(StockLevel.objects.get(product=sh, branch=self.b1).qty), 423.5)
 
+    def test_service_products(self):
+        from apps.inventory.models import Product, StockLevel, StockMovement
+
+        job = Product.objects.create(sku='WS-1', name='Kuchomelea', category=self.cat, unit=self.prod.unit, is_service=True)
+        s1 = self.client_for(self.sales1)
+        line = {'productId': str(job.pk), 'qty': 1, 'price': 45000, 'note': 'Geti la mteja'}
+        r = s1.post('/api/sales', {'items': [line], 'paymentMethod': 'cash', 'status': 'completed'}, format='json')
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertEqual((r.json()['total'], r.json()['items'][0]['note']), (45000, 'Geti la mteja'))
+        self.assertFalse(StockLevel.objects.filter(product=job).exists())
+        self.assertFalse(StockMovement.objects.filter(product=job).exists())
+        r = self.client_for(self.admin).get('/api/products')
+        self.assertTrue(next(p for p in r.json() if p['id'] == str(job.pk))['priced'])
+
     def test_expense_batch(self):
         c = self.client_for(self.mgr1)
         base = {'date': timezone.now().isoformat(), 'branchId': str(self.b1.pk), 'payee': ''}

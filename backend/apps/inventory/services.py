@@ -10,6 +10,8 @@ from .models import StockLevel, StockMovement
 
 
 def apply_stock(*, product, branch, change, reason, ref='', user=None, allow_negative=False) -> StockLevel:
+    if product.is_service:
+        return None  # services have no stock
     change = Decimal(str(change))
     with transaction.atomic():
         level, _ = StockLevel.objects.select_for_update().get_or_create(product=product, branch=branch)
@@ -28,6 +30,8 @@ def apply_stock(*, product, branch, change, reason, ref='', user=None, allow_neg
 
 def set_stock(*, product, branch, qty, ref='', user=None) -> StockLevel:
     """Stock count: set the quantity to what was physically counted."""
+    if product.is_service:
+        return None
     qty = Decimal(str(qty))
     with transaction.atomic():
         level, _ = StockLevel.objects.select_for_update().get_or_create(product=product, branch=branch)

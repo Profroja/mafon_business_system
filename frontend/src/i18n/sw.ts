@@ -503,6 +503,10 @@ const sw = {
     categoriesCount: 'kategoria {{n}}',
   },
   product: {
+    isService: 'Hii ni huduma (Workshop) – haina stoo',
+    isServiceHint: 'Mfano kukata, kuchomelea, ufundi. Haina stoo wala uhamisho; bei inaandikwa wakati wa kuuza kulingana na makubaliano na mteja.',
+    services: 'Huduma / Workshop',
+    servicesSub: 'Huduma zisizo na stoo; bei inawekwa kwa kila kazi',
     newTitle: 'Ongeza Bidhaa Mpya',
     editTitle: 'Hariri Bidhaa',
     newSub: 'Sajili bidhaa mpya kwenye orodha ya kampuni.',
@@ -535,6 +539,9 @@ const sw = {
     preview: 'Muonekano',
   },
   sales: {
+    serviceTag: 'Huduma · bei kwa makubaliano',
+    priceByJob: 'Bei kwa kazi',
+    jobNotePh: 'Maelezo ya kazi (mf. kuchomelea geti)',
     width: 'Upana',
     length: 'Urefu',
     sizeRequired: 'Andika upana na urefu.',
@@ -856,6 +863,8 @@ const sw = {
     typeBranch: 'Tawi la Kawaida',
   },
   reports: {
+    goodsSales: 'Mauzo ya Bidhaa',
+    serviceIncome: 'Mapato ya Huduma',
     otherCosts: 'Gharama Nyingine (Mishahara, Kodi n.k.)',
     otherCostsTable: 'Gharama Nyingine za Kampuni',
     salesLines: 'Mauzo Yote – Bidhaa kwa Bidhaa',
@@ -1522,6 +1531,7 @@ const sw = {
     debtSplit: 'Taslimu {{cash}} · Benki {{bank}} · Lipa {{lipa}}',
   },
   errors: {
+    service_no_stock: 'Huduma haina stoo, haiwezi kuhamishwa.',
     size_required: 'Andika upana na urefu wa bidhaa inayouzwa kwa vipimo.',
     signature_required: 'Weka sahihi kwanza.',
     carrier_required: 'Andika jina la anayechukua mzigo.',

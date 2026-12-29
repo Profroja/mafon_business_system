@@ -40,7 +40,7 @@ export default function Pos() {
   const [q, setQ] = useState('')
   const [cat, setCat] = useState('all')
   // key: one line per product, except sold-by-measurement products, where each size is its own line
-  const [cart, setCart] = useState<{ key: string; productId: string; qty: number; price: number; width?: string; length?: string }[]>([])
+  const [cart, setCart] = useState<{ key: string; productId: string; qty: number; price: number; width?: string; length?: string; note?: string }[]>([])
   const [discount, setDiscount] = useState('')
   const [method, setMethod] = useState<PaymentMethod>('cash')
   const [reference, setReference] = useState('')
@@ -55,12 +55,13 @@ export default function Pos() {
   const [attach, setAttach] = useState<Attachment | null>(null)
   const [cartOpen, setCartOpen] = useState(false)
 
-  const qtyOf = (productId: string) => stock.find((s) => s.productId === productId && s.branchId === branchId)?.qty ?? 0
+  const isService = (productId: string) => !!products.find((p) => p.id === productId)?.isService
+  const qtyOf = (productId: string) => (isService(productId) ? Infinity : (stock.find((s) => s.productId === productId && s.branchId === branchId)?.qty ?? 0))
 
   // Only products that are actually in stock at this branch are offered for sale.
   const here = useMemo(() => {
     const ids = new Set(stock.filter((s) => s.branchId === branchId && s.qty > 0).map((s) => s.productId))
-    return products.filter((p) => ids.has(p.id))
+    return products.filter((p) => p.isService || ids.has(p.id))
   }, [products, stock, branchId])
   const shownCats = useMemo(() => categories.filter((c) => here.some((p) => p.categoryId === c.id)), [categories, here])
 
@@ -88,6 +89,12 @@ export default function Pos() {
 
   const add = (productId: string) => {
     const avail = qtyOf(productId)
+    if (isService(productId)) {
+      // a new line for every job; the seller types the agreed price and what the job was
+      setCart((c) => [...c, { key: `${productId}-${Date.now()}`, productId, qty: 1, price: 0, note: '' }])
+      setCartOpen(true)
+      return
+    }
     if (byArea(productId)) {
       // a new line for every size; the seller types width and length
       const p = products.find((x) => x.id === productId)!
@@ -117,6 +124,7 @@ export default function Pos() {
     if (next > 0) setCart((c) => c.map((x) => (x.productId === productId ? { ...x, qty: next } : x)))
   }
   const remove = (key: string) => setCart((c) => c.filter((x) => x.key !== key))
+  const setNote = (key: string, note: string) => setCart((c) => c.map((x) => (x.key === key ? { ...x, note } : x)))
   const setPrice = (key: string, price: number) => setCart((c) => c.map((x) => (x.key === key ? { ...x, price } : x)))
 
   const reset = () => {
@@ -137,7 +145,11 @@ export default function Pos() {
       customerId: customerId || null,
       branchId,
       items: lines.map((l) =>
-        byArea(l.productId) ? { productId: l.productId, qty: l.qty, price: l.price, width: Number(l.width), length: Number(l.length) } : { productId: l.productId, qty: l.qty, price: l.price },
+        isService(l.productId)
+          ? { productId: l.productId, qty: 1, price: l.price, note: (l.note ?? '').trim() }
+          : byArea(l.productId)
+            ? { productId: l.productId, qty: l.qty, price: l.price, width: Number(l.width), length: Number(l.length) }
+            : { productId: l.productId, qty: l.qty, price: l.price },
       ),
       discount: disc,
       paymentMethod: method,
@@ -259,7 +271,7 @@ export default function Pos() {
             {list.map((p) => {
               const avail = qtyOf(p.id)
               const inCart = cart.find((c) => c.productId === p.id)?.qty ?? 0
-              const low = avail <= branchMin(p, branchId)
+              const low = !p.isService && avail <= branchMin(p, branchId)
               return (
                 <button
                   key={p.id}
@@ -273,10 +285,10 @@ export default function Pos() {
                   <ProductThumb product={p} />
                   <p className="mt-2.5 line-clamp-2 min-h-[2.5rem] text-[13px] leading-snug font-medium text-slate-800">{p.name}</p>
                   <div className="mt-2 flex items-end justify-between gap-1">
-                    <p className="text-[14px] font-semibold text-navy-900">{tzs(priceAt(p, branchId))}</p>
+                    <p className="text-[14px] font-semibold text-navy-900">{p.isService ? t('sales.priceByJob') : tzs(priceAt(p, branchId))}</p>
                   </div>
                   <p className={cn('mt-1 text-[11.5px] font-medium', low ? 'text-amber-700' : 'text-emerald-700')}>
-                    {`${t('sales.available', { n: num(avail) })} · ${loc(L.unit(p.unitId)?.name).toLowerCase()}`}
+                    {p.isService ? t('sales.serviceTag') : `${t('sales.available', { n: num(avail) })} · ${loc(L.unit(p.unitId)?.name).toLowerCase()}`}
                   </p>
                 </button>
               )
@@ -387,12 +399,23 @@ export default function Pos() {
                             title={t('sales.editPrice')}
                             className={cn(
                               'tabular h-6 w-24 rounded-md border border-transparent bg-slate-50 px-1.5 text-xs font-medium text-slate-700 outline-none hover:border-slate-200 focus:border-navy-400 focus:bg-white',
-                              l.price !== priceAt(l.p, branchId) && 'border-amber-300 bg-amber-50 text-amber-800',
+                              !l.p.isService && l.price !== priceAt(l.p, branchId) && 'border-amber-300 bg-amber-50 text-amber-800',
                             )}
                           />
                           <span>/ {loc(L.unit(l.p.unitId)?.name).toLowerCase()}</span>
                         </div>
-                        {byArea(l.productId) ? (
+                        {l.p.isService ? (
+                          <div className="mt-2 flex items-center justify-between gap-3">
+                            <input
+                              value={l.note ?? ''}
+                              onChange={(e) => setNote(l.key, e.target.value)}
+                              maxLength={200}
+                              placeholder={t('sales.jobNotePh')}
+                              className="input h-8 min-w-0 flex-1 text-xs"
+                            />
+                            <span className="tabular text-[13.5px] font-semibold text-slate-900">{tzs(l.price)}</span>
+                          </div>
+                        ) : byArea(l.productId) ? (
                           <div className="mt-2">
                             <div className="flex items-center gap-1.5 text-xs text-slate-500">
                               <SizeInput label={t('sales.width')} value={l.width ?? ''} onChange={(v) => setSize(l.key, { width: v })} />
@@ -593,11 +616,11 @@ export function ReceiptView({ sale }: { sale: Sale }) {
         <div className="my-3 border-t border-dashed border-slate-300" />
         <ul className="space-y-2">
           {sale.items.map((i) => (
-            <li key={`${i.productId}-${i.width}-${i.length}`} className="flex justify-between gap-3">
+            <li key={`${i.productId}-${i.width}-${i.length}-${i.note}`} className="flex justify-between gap-3">
               <span className="text-slate-700">
                 {L.product(i.productId)?.name}
                 <span className="block text-[11.5px] text-slate-400">
-                  {i.width ? `${num(i.width)} × ${num(i.length ?? 0)} m = ${num(i.qty)} m²` : num(i.qty)} × {tzs(i.price)}
+                  {i.note ? i.note : i.width ? `${num(i.width)} × ${num(i.length ?? 0)} m = ${num(i.qty)} m²` : num(i.qty)} × {tzs(i.price)}
                 </span>
               </span>
               <span className="tabular font-medium text-slate-900">{tzs(i.qty * i.price)}</span>

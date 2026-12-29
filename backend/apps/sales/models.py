@@ -86,6 +86,7 @@ class SaleItem(models.Model):
     # sold by measurement (unit.by_area): metres entered by the seller; qty = width x length (m2)
     width = models.DecimalField(max_digits=8, decimal_places=2, null=True, blank=True)
     length = models.DecimalField(max_digits=8, decimal_places=2, null=True, blank=True)
+    note = models.CharField(max_length=200, blank=True, default='')  # services: what the job was
 
 
 class DebtPayment(BaseModel):
