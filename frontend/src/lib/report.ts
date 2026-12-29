@@ -39,6 +39,9 @@ export interface ReportDoc {
   sections: ReportSection[]
   /** Text for the line at the bottom of the page */
   footer?: string
+  /** Signature boxes at the end (print only): who signed, when, and the drawn signature */
+  signaturesTitle?: string
+  signatures?: { role: string; name: string; at: string; extra?: string; image?: string }[]
 }
 
 const C = {
@@ -147,6 +150,20 @@ export function reportHtml(doc: ReportDoc, excel = false) {
         ? `<table><tr><td colspan="${cols}" style="color:${C.sub};font-size:15px;font-weight:bold;text-align:center;">${esc(s.title)}</td></tr></table>`
         : `<div class="st" style="color:${C.sub};font-size:17px;font-weight:bold;text-align:center;margin:14px 0 8px;">${esc(s.title)}</div>`
     body += s.tables.map(table).join('')
+  }
+  if (!excel && doc.signatures?.length) {
+    body += `<div class="st" style="color:${C.sub};font-size:15px;font-weight:bold;margin:18px 0 8px;">${esc(doc.signaturesTitle ?? '')}</div>`
+    body += `<table style="width:100%;border-collapse:separate;border-spacing:8px 0;"><tr>${doc.signatures
+      .map(
+        (g) =>
+          `<td style="vertical-align:top;border:1px solid #c9d1de;border-radius:6px;padding:8px;width:${Math.floor(100 / doc.signatures!.length)}%;">
+<div style="font-size:11px;font-weight:bold;color:${C.sub};text-transform:uppercase;">${esc(g.role)}</div>
+<div style="height:70px;display:flex;align-items:flex-end;justify-content:center;border-bottom:1px solid #8a94a6;margin:4px 0;">${g.image ? `<img src="${g.image}" style="max-height:66px;max-width:100%;"/>` : ''}</div>
+<div style="font-size:12px;font-weight:bold;">${esc(g.name)}</div>
+${g.extra ? `<div style="font-size:11px;">${esc(g.extra)}</div>` : ''}
+<div style="font-size:10.5px;color:${C.muted};">${esc(g.at)}</div></td>`,
+      )
+      .join('')}</tr></table>`
   }
   body += excel
     ? `<br/><table><tr><td colspan="${cols}" style="font-size:9.5px;color:${C.muted};border-top:2px solid ${C.band};">${esc(doc.footer ?? brandName())} · ${esc(today)}</td></tr></table>`

@@ -370,6 +370,7 @@ const sw = {
     cancelled: 'Imefutwa',
   },
   sign: {
+    signatures: 'Sahihi',
     here: 'Weka sahihi hapa (kidole, kalamu au kipanya)',
     clear: 'Futa sahihi',
     signature: 'Sahihi',
@@ -639,6 +640,9 @@ const sw = {
     atMain: 'Ipo Stoo Kuu: {{n}}',
   },
   transfers: {
+    print: 'Chapisha Hati',
+    docTitle: 'Hati ya Uhamisho {{code}}',
+    requestedBy: 'Aliyeomba',
     approve: 'Idhinisha',
     approveTitle: 'Idhinisha uhamisho {{code}}',
     approveText: 'Baada ya kuidhinisha, stoo inayotoa itatoa mzigo.',

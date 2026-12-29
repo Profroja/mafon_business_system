@@ -372,6 +372,7 @@ const en: Dict = {
     cancelled: 'Deleted',
   },
   sign: {
+    signatures: 'Signatures',
     here: 'Sign here (finger, pen or mouse)',
     clear: 'Clear signature',
     signature: 'Signature',
@@ -641,6 +642,9 @@ const en: Dict = {
     atMain: 'At Main Store: {{n}}',
   },
   transfers: {
+    print: 'Print Document',
+    docTitle: 'Transfer Document {{code}}',
+    requestedBy: 'Requested by',
     approve: 'Approve',
     approveTitle: 'Approve transfer {{code}}',
     approveText: 'Once approved, the sending store releases the goods.',

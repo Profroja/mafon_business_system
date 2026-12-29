@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ArrowRight, BadgeCheck, PackageCheck, PackageOpen, Plus, Trash2, TriangleAlert, Truck, X } from 'lucide-react'
+import { ArrowRight, BadgeCheck, PackageCheck, PackageOpen, Printer, Plus, Trash2, TriangleAlert, Truck, X } from 'lucide-react'
 import { ArrowLeftRight as HdrArrowLeftRight } from 'lucide-react'
 import { confirmAlert, toast } from '@/lib/alert'
 import { errorMessage, fieldErrors, toastError } from '@/lib/errors'
@@ -15,6 +15,7 @@ import { abilities, canWrite, useCurrentUser, useScopeBranch, granted } from '@/
 import { loc } from '@/i18n'
 import type { Transfer, User } from '@/data/types'
 import { SignaturePad } from '@/components/SignaturePad'
+import { downloadPdf, type ReportDoc } from '@/lib/report'
 import { cn, fmtDate, fmtDateTime, num, priceAt } from '@/lib/utils'
 
 type Action = 'approved' | 'shipped' | 'received' | 'rejected'
@@ -93,6 +94,50 @@ export default function Transfers() {
         {compact ? <span className="hidden min-[2200px]:inline">{t(m.label)}</span> : t(m.label)}
       </Button>
     )
+  }
+
+  // printable transfer document: goods, quantities and every signature
+  const transferDoc = (x: Transfer): ReportDoc => {
+    const by = (st: string) => x.history.filter((h) => h.status === st).at(-1)
+    return {
+      file: `transfer-${x.code}`,
+      title: t('transfers.docTitle', { code: x.code }),
+      subtitle: `${L.branch(x.fromBranchId)?.name} → ${L.branch(x.toBranchId)?.name}`,
+      meta: [
+        { label: t('transfers.from'), value: L.branch(x.fromBranchId)?.name ?? '' },
+        { label: t('transfers.to'), value: L.branch(x.toBranchId)?.name ?? '' },
+        { label: t('common.date'), value: fmtDateTime(x.date) },
+        { label: t('common.status'), value: t(`transferStatus.${x.status}`) },
+        { label: t('transfers.requestedBy'), value: L.user(x.requestedBy)?.name ?? '' },
+        ...(x.note ? [{ label: t('common.note'), value: x.note }] : []),
+      ],
+      sections: [
+        {
+          tables: [
+            {
+              headers: [t('stockIn.product'), t('transfers.sentQty'), t('transfers.receivedQty')],
+              align: ['l', 'r', 'r'],
+              rows: x.items.map((i) => [
+                L.product(i.productId)?.name ?? '',
+                num(i.qty),
+                i.receivedQty == null ? '—' : i.receivedQty < i.qty ? { v: num(i.receivedQty), tone: 'red' as const } : num(i.receivedQty),
+              ]),
+            },
+          ],
+        },
+      ],
+      signaturesTitle: t('sign.signatures'),
+      signatures: (['approved', 'shipped', 'received'] as const)
+        .map((st) => ({ st, h: by(st) }))
+        .filter((r) => r.h)
+        .map(({ st, h }) => ({
+          role: t(`transfers.signedAs.${st}`),
+          name: L.user(h!.by)?.name ?? '',
+          at: fmtDateTime(h!.at),
+          extra: [h!.carrier ? `${t('transfers.carrier')}: ${h!.carrier}` : '', st === 'received' && x.receiveNote ? x.receiveNote : ''].filter(Boolean).join(' · '),
+          image: h!.signature,
+        })),
+    }
   }
 
   const showCost = abilities.seeCosts(user.role)
@@ -288,38 +333,43 @@ export default function Transfers() {
           title={t('transfers.details')}
           subtitle={`${selected.code} · ${fmtDate(selected.date)}`}
           footer={
-            (nextAction(selected, user) || canDelete(selected, user)) && (
-              <>
-                {canDelete(selected, user) && (
-                  <Button
-                    variant="secondary"
-                    icon={Trash2}
-                    onClick={() =>
-                      confirmAlert({
-                        title: t('transfers.deleteTitle', { code: selected.code }),
-                        text: t('transfers.deleteText'),
-                        confirmLabel: t('common.delete'),
-                        tone: 'danger',
-                        action: () => deleteTransfer(selected.id),
-                        describeError: errorMessage,
-                      }).then((ok) => {
-                        if (!ok) return
-                        setSelectedId(null)
-                        toast.success(t('transfers.deleted', { code: selected.code }))
-                      })
-                    }
-                  >
-                    {t('common.delete')}
-                  </Button>
-                )}
-                {user.role === 'admin' && (selected.status === 'pending' || (selected.status === 'approved' && !signedTransfers())) && (
-                  <Button variant="secondary" icon={X} onClick={() => setPending({ tr: selected, action: 'rejected' })}>
-                    {t('transfers.reject')}
-                  </Button>
-                )}
-                {nextAction(selected, user) && actionButton(selected, 'md')}
-              </>
-            )
+            <>
+              <Button variant="secondary" icon={Printer} onClick={() => downloadPdf(transferDoc(selected))}>
+                {t('transfers.print')}
+              </Button>
+              {(nextAction(selected, user) || canDelete(selected, user)) && (
+                <>
+                  {canDelete(selected, user) && (
+                    <Button
+                      variant="secondary"
+                      icon={Trash2}
+                      onClick={() =>
+                        confirmAlert({
+                          title: t('transfers.deleteTitle', { code: selected.code }),
+                          text: t('transfers.deleteText'),
+                          confirmLabel: t('common.delete'),
+                          tone: 'danger',
+                          action: () => deleteTransfer(selected.id),
+                          describeError: errorMessage,
+                        }).then((ok) => {
+                          if (!ok) return
+                          setSelectedId(null)
+                          toast.success(t('transfers.deleted', { code: selected.code }))
+                        })
+                      }
+                    >
+                      {t('common.delete')}
+                    </Button>
+                  )}
+                  {user.role === 'admin' && (selected.status === 'pending' || (selected.status === 'approved' && !signedTransfers())) && (
+                    <Button variant="secondary" icon={X} onClick={() => setPending({ tr: selected, action: 'rejected' })}>
+                      {t('transfers.reject')}
+                    </Button>
+                  )}
+                  {nextAction(selected, user) && actionButton(selected, 'md')}
+                </>
+              )}
+            </>
           }
         >
           <div className="flex items-center justify-between rounded-xl border border-line p-4">
