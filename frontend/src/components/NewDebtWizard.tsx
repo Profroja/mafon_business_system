@@ -1,3 +1,4 @@
+import { QtyInput } from '@/components/QtyInput'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Building2, CalendarClock, Check, ChevronLeft, ChevronRight, Minus, Package, Plus, Search, Trash2, UserPlus } from 'lucide-react'
@@ -217,16 +218,13 @@ export function NewDebtWizard({ onClose }: { onClose: () => void }) {
                           <button
                             type="button"
                             className="grid size-7 cursor-pointer place-items-center rounded border border-slate-200"
-                            onClick={() => l.qty > 1 && setLine(l.productId, { qty: l.qty - 1 })}
+                            onClick={() => l.qty > 1 && setLine(l.productId, { qty: Math.round((l.qty - 1) * 100) / 100 })}
                           >
                             <Minus className="size-3.5" />
                           </button>
-                          <input
-                            className="tabular h-7 w-16 rounded border border-slate-200 text-center"
-                            inputMode="decimal"
-                            value={l.qty}
-                            onChange={(e) => setLine(l.productId, { qty: Number(e.target.value) || 0 })}
-                          />
+                          <span className="overflow-hidden rounded border border-slate-200">
+                            <QtyInput value={l.qty} max={Infinity} onCommit={(n) => setLine(l.productId, { qty: n })} />
+                          </span>
                           <button type="button" className="grid size-7 cursor-pointer place-items-center rounded border border-slate-200" onClick={() => setLine(l.productId, { qty: l.qty + 1 })}>
                             <Plus className="size-3.5" />
                           </button>

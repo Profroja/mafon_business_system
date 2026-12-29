@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { useTranslation } from 'react-i18next'
 import { CheckCircle2, FileText, Minus, Plus, Search, ShoppingCart, Trash2, UserPlus, Warehouse, X } from 'lucide-react'
 import { toast } from '@/lib/alert'
 import { groupDigits, Button, Field, Input, Select } from '@/components/ui/primitives'
 import { ConfirmDialog, Modal } from '@/components/ui/overlays'
+import { QtyInput } from '@/components/QtyInput'
 import { NoBranchesYet, ProductThumb, payColor, payIcon, useLookups } from '@/components/domain'
 import { useData, branchMin } from '@/store/data'
 import { companyWide, useCurrentUser, useScopeBranch } from '@/store/session'
@@ -78,7 +79,9 @@ export default function Pos() {
     const avail = qtyOf(productId)
     setCart((c) => {
       const cur = c.find((x) => x.productId === productId)
-      if ((cur?.qty ?? 0) + 1 > avail) {
+      // one more, or what is left when less than one remains (half a bag, a part of a roll...)
+      const step = Math.round(Math.min(1, avail - (cur?.qty ?? 0)) * 100) / 100
+      if (step <= 0) {
         toast.warning(t('sales.stockLimit', { n: avail }))
         return c
       }
@@ -86,7 +89,7 @@ export default function Pos() {
         products.find((p) => p.id === productId)!,
         branchId,
       )
-      return cur ? c.map((x) => (x.productId === productId ? { ...x, qty: x.qty + 1 } : x)) : [...c, { productId, qty: 1, price }]
+      return cur ? c.map((x) => (x.productId === productId ? { ...x, qty: Math.round((x.qty + step) * 100) / 100 } : x)) : [...c, { productId, qty: step, price }]
     })
   }
   const setQty = (productId: string, qty: number) => {
@@ -656,39 +659,3 @@ function NewCustomerModal({ open, onClose, onSave }: { open: boolean; onClose: (
  * Quantity box the seller can type into freely (e.g. clear it and type 25, or 2.5 for kilo/metre).
  * The cart updates while typing when the number is valid; leaving the box empty or 0 puts the old value back.
  */
-function QtyInput({ value, max, onCommit }: { value: number; max: number; onCommit: (n: number) => void }) {
-  const [text, setText] = useState(String(value))
-  const [focused, setFocused] = useState(false)
-  useEffect(() => {
-    if (!focused) setText(String(value))
-  }, [value, focused])
-  const n = Number(text)
-  const over = n > max
-  return (
-    <input
-      inputMode="decimal"
-      value={text}
-      onFocus={(e) => {
-        setFocused(true)
-        e.target.select()
-      }}
-      onChange={(e) => {
-        const v = e.target.value
-          .replace(',', '.')
-          .replace(/[^\d.]/g, '')
-          .replace(/(\..*)\./g, '$1')
-          .replace(/^(\d*\.\d{0,2}).*$/, '$1')
-        setText(v)
-        const k = Number(v)
-        if (k > 0 && k <= max) onCommit(k)
-      }}
-      onBlur={() => {
-        setFocused(false)
-        if (n > 0) onCommit(n)
-        else setText(String(value))
-      }}
-      onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
-      className={cn('tabular h-7 w-16 border-x border-slate-200 text-center text-[13px] font-semibold outline-none focus:bg-navy-50/40', over && 'bg-red-50 text-red-700')}
-    />
-  )
-}
